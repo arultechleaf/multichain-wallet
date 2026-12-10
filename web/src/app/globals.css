@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+/* Same palette as the mobile app (src/constants/theme.ts). */
+@theme {
+  --color-bg: #ffffff;
+  --color-surface: #f6f4fc;
+  --color-line: #e5e1f2;
+  --color-primary: #6d4aff;
+  --color-primary-dark: #5634e6;
+  --color-tint: #eee9ff;
+  --color-accent: #0ea5a4;
+  --color-ink: #111111;
+  --color-muted: #6b6780;
+  --color-danger: #dc2626;
+  --color-success: #16a34a;
+  --color-warning: #b45309;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body { background: var(--color-surface); color: var(--color-ink); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Thin purple scrollbar everywhere something scrolls (dropdowns, pickers, chat). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #b8a6ff transparent;
+}
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #b8a6ff; border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background: var(--color-primary); }
+
+/* Always-visible scrollbar for dropdown lists. */
+.pc-scroll { scrollbar-width: thin; scrollbar-color: var(--color-primary) var(--color-tint); scrollbar-gutter: stable; }
+.pc-scroll::-webkit-scrollbar { width: 6px; }
+.pc-scroll::-webkit-scrollbar-track { background: var(--color-tint); border-radius: 999px; margin: 6px 0; }
+.pc-scroll::-webkit-scrollbar-thumb { background: var(--color-primary); border-radius: 999px; }

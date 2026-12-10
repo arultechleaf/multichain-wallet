@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.expo/
+.env
+*.log
+target/
+backend/contracts/artifacts/
+backend/contracts/cache/
+backend/contracts/typechain-types/
+backend/database/*.sqlite
+
+# Local secrets and generated files
+.env.*
+!.env.example
+*.tsbuildinfo
+.vscode/
