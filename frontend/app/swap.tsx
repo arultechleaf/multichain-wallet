@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getBtcType } from '../src/chains/btcType';
 import { SwapQuote, SwapStatus, executeSwap, getSwapQuote, getSwapStatus, isNative, swapAssets, swapDestinations, swapSupported } from '../src/chains/swap';
+import { liquiditySupported } from '../src/chains/liquidity';
 import type { Token } from '../src/chains/tokens';
 import { Body, Button, Header, Screen } from '../src/components';
 import { CoinIcon } from '../src/components/CoinIcon';
@@ -233,6 +234,11 @@ export default function SwapScreen() {
             <Text style={s.title}>Swap</Text>
             <Text style={s.subtitle}>{`${chain.name} · ${chain.testnet ? 'Testnet' : 'Mainnet'}`.toUpperCase()}</Text>
           </View>
+          {liquiditySupported(chain) ? (
+            <Pressable style={s.iconBtn} accessibilityLabel="Liquidity" onPress={() => router.push('/liquidity')}>
+              <Feather name="droplet" size={17} color={colors.primary} />
+            </Pressable>
+          ) : null}
           <Pressable style={[s.iconBtn, showSettings && s.iconBtnOn]} onPress={() => setShowSettings((v) => !v)}>
             <Feather name="sliders" size={17} color={showSettings ? colors.primary : colors.text} />
           </Pressable>

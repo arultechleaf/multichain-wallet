@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { liquiditySupported } from '../../src/chains/liquidity';
 import type { Token } from '../../src/chains/tokens';
 import { TokenIcon } from '../../src/components/TokenPicker';
 import { useLivePrices, useLiveTokens } from '../../src/hooks/useLiveTokens';
@@ -200,6 +201,14 @@ export default function HomeScreen() {
             <Text style={s.actionText}>Swap</Text>
           </Pressable>
         </View>
+        {liquiditySupported(chain) && (
+          <View style={s.actions}>
+            <Pressable style={[s.action, s.receiveBtn]} onPress={() => router.push('/liquidity')}>
+              <Feather name="droplet" size={16} color={colors.primary} />
+              <Text style={s.actionText}>Liquidity</Text>
+            </Pressable>
+          </View>
+        )}
 
         {/* Tokens: known stablecoins + everything this wallet holds, live prices */}
         {(tokens.supported || tokenRows.length > 0) && (

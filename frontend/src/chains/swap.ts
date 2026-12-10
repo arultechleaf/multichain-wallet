@@ -37,7 +37,7 @@ const UNISWAP: Record<string, { router: string; quoter: string; weth: string }> 
 };
 
 /** PancakeSwap V2 on BSC Testnet (router.WETH() is WBNB). */
-const PANCAKE: Record<string, { router: string; weth: string }> = {
+export const PANCAKE: Record<string, { router: string; weth: string }> = {
   'bnb-testnet': { router: '0xD99D1c33F9fC3444f8101754aBC46c52416550D1', weth: '0xae13d989daC2f0dEbFf460aC112a837C89BAa7cd' },
 };
 const V2 = new Interface([
