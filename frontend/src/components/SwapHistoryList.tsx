@@ -27,6 +27,16 @@ const STATE = {
 const icon = (c: ReturnType<typeof getChain>, symbol: string, logoURI?: string) =>
   symbol === c.symbol ? undefined : ({ symbol, name: symbol, contract: symbol, decimals: 0, logoURI } as Token & { logoURI?: string });
 
+/** Filter tabs; "Failed" also holds refunded swaps. */
+const FILTERS = {
+  all: { label: 'All', empty: 'No swaps yet.', match: () => true },
+  pending: { label: 'Pending', empty: 'No pending swaps.', match: (x: SwapRecord) => x.state === 'pending' },
+  done: { label: 'Completed', empty: 'No completed swaps yet.', match: (x: SwapRecord) => x.state === 'done' },
+  failed: { label: 'Failed', empty: 'No failed swaps.', match: (x: SwapRecord) => x.state === 'failed' || x.state === 'refunded' },
+};
+type Filter = keyof typeof FILTERS;
+const FILTER_IDS = Object.keys(FILTERS) as Filter[];
+
 const ago = (ms: number) => {
   const s = Math.floor((Date.now() - ms) / 1000);
   if (s < 60) return 'just now';
@@ -35,7 +45,7 @@ const ago = (ms: number) => {
   return new Date(ms).toLocaleDateString();
 };
 
-/** This wallet's swaps (LI.FI + Sepolia + this session). Refreshes every 30 s. */
+/** This wallet's swaps (LI.FI + Sepolia + this session). Refreshes every 30 s, or every 10 s while one is pending. */
 export function useSwapHistory() {
   const addresses = useAppStore((s) => s.addresses);
   const [items, setItems] = useState<SwapRecord[]>([]);
@@ -59,20 +69,21 @@ export function useSwapHistory() {
     }
   }, [addresses]);
 
+  useEffect(() => { reload(); }, [reload]);
+  const waiting = items.some((x) => x.state === 'pending');
   useEffect(() => {
-    reload();
-    const t = setInterval(reload, 30_000);
+    const t = setInterval(reload, waiting ? 10_000 : 30_000);
     return () => clearInterval(t);
-  }, [reload]);
+  }, [reload, waiting]);
 
   return { items, loading, reload };
 }
 
 export function SwapHistoryList() {
   const { items, loading, reload } = useSwapHistory();
-  const [filter, setFilter] = useState<'all' | 'pending' | 'done'>('all');
+  const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<string | null>(null);
-  const shown = items.filter((x) => filter === 'all' || (filter === 'pending' ? x.state === 'pending' : x.state !== 'pending'));
+  const shown = items.filter(FILTERS[filter].match);
 
   return (
     <View style={s.card}>
@@ -83,15 +94,15 @@ export function SwapHistoryList() {
         </Pressable>
       </View>
       <View style={s.filters}>
-        {(['all', 'pending', 'done'] as const).map((f) => (
+        {FILTER_IDS.map((f) => (
           <Pressable key={f} onPress={() => setFilter(f)} style={[s.filter, filter === f && s.filterOn]}>
-            <Text style={[s.filterText, filter === f && { color: colors.primary }]}>{f === 'all' ? 'All' : f === 'pending' ? 'Pending' : 'Finished'}</Text>
+            <Text style={[s.filterText, filter === f && { color: colors.primary }]}>{`${FILTERS[f].label} ${items.filter(FILTERS[f].match).length}`}</Text>
           </Pressable>
         ))}
       </View>
 
       {!shown.length ? (
-        <Text style={s.empty}>{loading ? 'Loading your swaps…' : items.length ? 'Nothing here.' : 'No swaps yet for this wallet.'}</Text>
+        <Text style={s.empty}>{loading ? 'Loading your swaps…' : items.length ? FILTERS[filter].empty : 'No swaps yet for this wallet.'}</Text>
       ) : shown.map((x) => {
         const from = getChain(x.fromChain);
         const to = getChain(x.toChain);
@@ -110,7 +121,7 @@ export function SwapHistoryList() {
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={s.amt}>{`-${formatAmount(x.amount)} ${x.fromSymbol}`}</Text>
-                <Text style={[s.amt, { color: colors.success }]}>{`+${formatAmount(x.toAmount)} ${x.toSymbol}`}</Text>
+                <Text style={[s.amt, { color: x.state === 'done' ? colors.success : colors.muted }]}>{`${x.state === 'done' ? '+' : '~'}${formatAmount(x.toAmount)} ${x.toSymbol}`}</Text>
                 <View style={[s.pill, { backgroundColor: st.bg }]}>
                   <Feather name={st.icon} size={10} color={st.color} />
                   <Text style={[s.pillText, { color: st.color }]}>{st.label}</Text>
@@ -147,8 +158,8 @@ const s = StyleSheet.create({
   card: { backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 8, marginTop: 8 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: 16, fontWeight: '800', color: colors.text },
-  filters: { flexDirection: 'row', gap: 6 },
-  filter: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 14 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  filter: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
   filterOn: { backgroundColor: colors.tint },
   filterText: { fontSize: 12, fontWeight: '700', color: colors.muted },
   empty: { color: colors.muted, fontSize: 13, paddingVertical: 8 },
