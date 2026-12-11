@@ -202,6 +202,7 @@ export default function SwapScreen() {
         <Text style={s.label}>TEST SWAPS</Text>
         <SwitchRow c={getChain('sepolia')} note="Uniswap test pools · ETH, WETH, USDC" />
           <SwitchRow c={getChain('bnb-testnet')} note="PancakeSwap test pools · tBNB, BUSD, USDT, USDC, CAKE" />
+        <SwitchRow c={getChain('amoy')} note="1:1 wrap · POL, WPOL" />
         <Text style={s.label}>REAL SWAPS (MAINNET)</Text>
         {(chain.family === 'bitcoin' ? ['bitcoin', 'ethereum'] : chain.family === 'solana' ? ['solana', 'ethereum'] : chain.family === 'tron' ? ['tron', 'ethereum'] : ['ethereum', 'bitcoin'])
           .map((id) => <SwitchRow key={id} c={getChain(id)} note="Cross-chain via LI.FI" />)}

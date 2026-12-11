@@ -31,6 +31,9 @@ export const TOKENS: Record<string, Token[]> = {
     { symbol: 'USDC', name: 'USD Coin (test)', contract: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238', decimals: 6 },
     { symbol: 'WETH', name: 'Wrapped Ether', contract: '0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14', decimals: 18 },
   ],
+  amoy: [
+    { symbol: 'WPOL', name: 'Wrapped Polygon', contract: '0x360ad4f9a9A8EFe9A8DCB5f461c4Cc1047E1Dcf9', decimals: 18 },
+  ],
   'bnb-testnet': [
     { symbol: 'BUSD', name: 'BUSD Token (test)', contract: '0x78867BbEeF44f2326bF8DDd1941a4439382EF2A7', decimals: 18 },
     { symbol: 'USDT', name: 'Tether USD (test)', contract: '0x7ef95a0FEE0Dd31b22626fA2e10Ee6A223F8a684', decimals: 18 },

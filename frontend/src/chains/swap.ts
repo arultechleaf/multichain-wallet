@@ -46,8 +46,12 @@ const V2 = new Interface([
   'function swapExactTokensForETH(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline) returns (uint256[])',
   'function swapExactTokensForTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline) returns (uint256[])',
 ]);
-/** Swaps built locally (testnet DEXes), not by LI.FI. */
-const isLocal = (c: Chain) => !!UNISWAP[c.id] || !!PANCAKE[c.id];
+/** Polygon Amoy has no maintained DEX, so only the coin's 1:1 wrap (POL <-> WPOL) is offered. */
+const WRAP_ONLY: Record<string, { wrapped: string; symbol: string }> = {
+  amoy: { wrapped: '0x360ad4f9a9A8EFe9A8DCB5f461c4Cc1047E1Dcf9', symbol: 'WPOL' },
+};
+/** Swaps built locally (testnet DEXes and wraps), not by LI.FI. */
+const isLocal = (c: Chain) => !!UNISWAP[c.id] || !!PANCAKE[c.id] || !!WRAP_ONLY[c.id];
 
 export const swapSupported = (c: Chain) => !c.testnet || isLocal(c);
 
@@ -110,6 +114,20 @@ async function uniswapQuote(r: QuoteRequest): Promise<LifiQuote> {
     tool: `Uniswap V3 · ${best.fee / 10_000}%`,
     estimate: { toAmount: best.out.toString(), toAmountMin: min.toString(), approvalAddress: isNative(r.from) ? undefined : u.router },
     transactionRequest: { to: u.router, data: ROUTER.encodeFunctionData('multicall', [deadline, calls]), value: isNative(r.from) ? amountIn.toString() : '0' },
+  };
+}
+
+/** Wraps or unwraps the chain's coin 1:1, in LI.FI's shape so execution is shared. */
+function wrapQuote(r: QuoteRequest): LifiQuote {
+  const { wrapped, symbol } = WRAP_ONLY[r.fromChain.id];
+  const isWrapped = (t: Token) => t.contract.toLowerCase() === wrapped.toLowerCase();
+  const wrap = isNative(r.from) && isWrapped(r.to);
+  if (!wrap && !(isWrapped(r.from) && isNative(r.to))) throw new Error(`${r.fromChain.name} has no swap pools: only ${r.fromChain.symbol} and ${symbol} can be exchanged`);
+  const amount = parseUnits(r.amount, r.from.decimals);
+  return {
+    tool: wrap ? `${symbol} wrap` : `${symbol} unwrap`,
+    estimate: { toAmount: amount.toString(), toAmountMin: amount.toString() },
+    transactionRequest: { to: wrapped, data: wrap ? WETH.encodeFunctionData('deposit') : WETH.encodeFunctionData('withdraw', [amount]), value: wrap ? amount.toString() : '0' },
   };
 }
 
@@ -212,7 +230,7 @@ export interface QuoteRequest {
 }
 
 export async function getSwapQuote(r: QuoteRequest): Promise<SwapQuote> {
-  const raw = UNISWAP[r.fromChain.id] ? await uniswapQuote(r) : PANCAKE[r.fromChain.id] ? await pancakeQuote(r) : await lifiQuote(r);
+  const raw = UNISWAP[r.fromChain.id] ? await uniswapQuote(r) : PANCAKE[r.fromChain.id] ? await pancakeQuote(r) : WRAP_ONLY[r.fromChain.id] ? wrapQuote(r) : await lifiQuote(r);
   return {
     fromChain: r.fromChain, toChain: r.toChain, from: r.from, to: r.to, amount: r.amount, raw, tool: raw.tool, fetchedAt: Date.now(), toAddress: r.toAddress,
     duration: raw.estimate.executionDuration,
