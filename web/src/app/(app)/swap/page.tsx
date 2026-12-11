@@ -8,6 +8,7 @@ import { SwapQuote, SwapStatus, executeSwap, getSwapQuote, getSwapStatus, isNati
 import { liquiditySupported } from '../../../chains/liquidity';
 import type { Token } from '../../../chains/tokens';
 import { confirmWithPassword } from '../../../components/PasswordPrompt';
+import { CrossChainDemo } from '../../../components/CrossChainDemo';
 import { ChainPicker } from '../../../components/ChainPicker';
 import { ChainIcon, TokenIcon } from '../../../components/TokenIcon';
 import { TokenPicker } from '../../../components/TokenPicker';
@@ -342,6 +343,8 @@ function Swap() {
 
       <ErrorText>{err ?? (!busy && status && status !== 'Cancelled' ? status : null)}</ErrorText>
       <Button className="w-full py-3.5 text-base" loading={busy} disabled={!quote || busy || over} onClick={swap}>{cta}</Button>
+
+      {chain.testnet && chain.family === 'evm' && <CrossChainDemo key={chain.id} chain={chain} />}
 
       <div className="pt-4"><SwapHistory /></div>
 

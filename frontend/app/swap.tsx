@@ -8,6 +8,7 @@ import { SwapQuote, SwapStatus, executeSwap, getSwapQuote, getSwapStatus, isNati
 import { liquiditySupported } from '../src/chains/liquidity';
 import type { Token } from '../src/chains/tokens';
 import { Body, Button, Header, Screen } from '../src/components';
+import { CrossChainDemo } from '../src/components/CrossChainDemo';
 import { CoinIcon } from '../src/components/CoinIcon';
 import { SentAnimation } from '../src/components/SentAnimation';
 import { SwapHistoryList, rememberSwap } from '../src/components/SwapHistoryList';
@@ -374,6 +375,8 @@ export default function SwapScreen() {
         {!isNative(from) && quote && (chain.family === 'evm' || chain.family === 'tron') ? <Text style={s.note}>{`First swap of ${from.symbol} also needs a one-time approval (a small network fee).`}</Text> : null}
         {chain.testnet ? <Text style={s.note}>Testnet liquidity is thin; many pairs have no route.</Text> : null}
         {status ? <Text style={s.err}>{status}</Text> : null}
+
+        {chain.testnet && chain.family === 'evm' ? <CrossChainDemo key={chain.id} chain={chain} /> : null}
 
         <SwapHistoryList />
       </ScrollView>
