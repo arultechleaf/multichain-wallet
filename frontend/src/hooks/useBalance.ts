@@ -1,32 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
-import { chainService } from '../services/chain.service';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useAppStore, useChainAddress } from '../store';
+import { EMPTY, balanceFeed } from './balanceFeed';
 
+const nothing = () => () => {};
+
+/** Coin balance on the selected chain. Updates by itself when money arrives or leaves. */
 export function useBalance() {
   const chainId = useAppStore((s) => s.chainId);
   const address = useChainAddress();
-  const [balance, setBalance] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const feed = address ? balanceFeed(chainId, address) : null;
+  useEffect(() => feed?.watch(), [feed]);
+  const read = () => feed?.snapshot ?? EMPTY;
+  const snapshot = useSyncExternalStore(feed?.subscribe ?? nothing, read, read);
+  const refresh = useCallback(async () => { await feed?.refresh(); }, [feed]);
+  return { ...snapshot, refresh };
+}
 
-  const refresh = useCallback(async () => {
-    if (!address) return;
-    setLoading(true);
-    setError(null);
-    try {
-      setBalance(await chainService.balance(chainId, address));
-    } catch (e: any) {
-      console.warn(`[balance ${chainId}]`, e);
-      setBalance(null);
-      setError(`Network unreachable: ${e?.shortMessage ?? e?.message ?? String(e)}`.slice(0, 160));
-    } finally {
-      setLoading(false);
-    }
-  }, [address, chainId]);
-
-  useEffect(() => {
-    setBalance(null);
-    refresh();
-  }, [refresh]);
-  return { balance, error, loading, refresh };
+/** Number that goes up each time a coin or token balance of `address` changes. Use it to reload related data. */
+export function useBalanceVersion(chainId: string, address: string | null) {
+  const feed = address ? balanceFeed(chainId, address) : null;
+  const read = () => feed?.version ?? 0;
+  return useSyncExternalStore(feed?.subscribe ?? nothing, read, read);
 }

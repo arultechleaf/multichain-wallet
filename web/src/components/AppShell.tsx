@@ -9,6 +9,7 @@ import { vault } from '../services/vault';
 import { useAppStore } from '../store';
 import { useActiveWalletName } from '../store/wallets';
 import { AiFab } from './AiChat';
+import { BalanceNotice } from './BalanceNotice';
 import { ChainPicker } from './ChainPicker';
 import { Logo } from './Logo';
 import { WalletMenu } from './WalletMenu';
@@ -99,6 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 
 
+      <BalanceNotice />
       <PasswordPrompt />
       {path !== '/assistant' && <AiFab />}
     </div>

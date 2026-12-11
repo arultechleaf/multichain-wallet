@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { Tabs, router } from 'expo-router';
 import { ColorValue, Pressable, StyleSheet, View } from 'react-native';
 import { colors } from '../../src/constants/theme';
+import { useBalance } from '../../src/hooks/useBalance';
 import { useReceiveAlerts } from '../../src/hooks/useReceiveAlerts';
 
 const icon = (name: keyof typeof Feather.glyphMap) => ({ color, size }: { color: ColorValue; size: number }) => (
@@ -17,9 +18,17 @@ const ScanButton = () => (
   </View>
 );
 
+/** Keeps the balance live on every tab, so Activity updates too. */
+function BalanceWatcher() {
+  useBalance();
+  return null;
+}
+
 export default function TabsLayout() {
   useReceiveAlerts(); // runs while signed in: notifies on new incoming transfers
   return (
+    <>
+    <BalanceWatcher />
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -36,6 +45,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="proofs" options={{ title: 'Proofs', tabBarIcon: icon('shield') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('sliders') }} />
     </Tabs>
+    </>
   );
 }
 

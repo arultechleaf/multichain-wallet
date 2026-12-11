@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Holding, LiveToken, holdings, tokenList, tokenPrice } from '../chains/tokenData';
 import type { Chain } from '../constants/chains';
+import { useBalanceVersion } from './useBalance';
 
-/** Live token list + this wallet's holdings for a chain. Holdings refresh every 60 s. */
+/** Live token list + this wallet's holdings for a chain. Holdings refresh every 60 s and whenever a balance changes. */
 export function useLiveTokens(chain: Chain, owner: string | null) {
   const [list, setList] = useState<LiveToken[]>([]);
   const [held, setHeld] = useState<Holding[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const version = useBalanceVersion(chain.id, owner);
 
   useEffect(() => {
     let live = true;
@@ -22,14 +24,14 @@ export function useLiveTokens(chain: Chain, owner: string | null) {
     return () => { live = false; };
   }, [chain.id, attempt]);
 
+  useEffect(() => { setHeld([]); }, [chain.id, owner, attempt]);
   useEffect(() => {
     let live = true;
-    setHeld([]);
     const loadHeld = () => owner && holdings(chain, owner).then((h) => live && setHeld(h)).catch((e) => console.warn('[tokens] holdings failed', chain.id, e?.message));
     loadHeld();
     const t = setInterval(loadHeld, 60_000);
     return () => { live = false; clearInterval(t); };
-  }, [chain.id, owner, attempt]);
+  }, [chain.id, owner, attempt, version]);
 
   return { list, held, loading, error, retry: () => setAttempt((n) => n + 1) };
 }
