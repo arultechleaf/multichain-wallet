@@ -5,12 +5,15 @@ import { authService } from '../services/auth.service';
 import { vault } from '../services/vault';
 import { walletService } from '../services/wallet.service';
 import { useAppStore } from '../store';
+import { useContacts } from '../store/contacts';
+import { useNodes } from '../store/nodes';
 import { usePrefs } from '../store/prefs';
 import { useWallets } from '../store/wallets';
 
 /** Loads addresses for the active wallet and signs in to the backend (if reachable). */
 export async function openSession() {
   usePrefs.getState().load(); // applies the Bitcoin / Solana address type before deriving
+  await Promise.all([useNodes.getState().load(), useContacts.getState().load()]);
   const addresses = await walletService.getAddresses();
   let token: string | null = null;
   try {

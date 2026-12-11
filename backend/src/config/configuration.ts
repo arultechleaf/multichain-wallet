@@ -52,6 +52,20 @@ export default () => ({
     'base-sepolia': env('BASE_SEPOLIA_RPC_URL') || chainstack('base-sepolia') || 'https://base-sepolia-rpc.publicnode.com',
     besu: process.env.BESU_RPC_URL || 'http://127.0.0.1:8545',
   },
+  // Backups on other providers, tried in order when the URL above fails. Same list as the apps.
+  rpcFallback: {
+    ethereum: ['https://eth.drpc.org', 'https://1rpc.io/eth'],
+    polygon: ['https://polygon.drpc.org', 'https://1rpc.io/matic', 'https://polygon.gateway.tenderly.co'],
+    bnb: ['https://bsc-dataseed.bnbchain.org'],
+    avalanche: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche.drpc.org'],
+    arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum.drpc.org'],
+    optimism: ['https://mainnet.optimism.io', 'https://optimism.drpc.org'],
+    base: ['https://mainnet.base.org', 'https://base.drpc.org'],
+    sepolia: ['https://sepolia.gateway.tenderly.co', 'https://1rpc.io/sepolia'],
+    amoy: ['https://polygon-amoy.drpc.org', 'https://polygon-amoy.gateway.tenderly.co'],
+    'bnb-testnet': ['https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://bsc-testnet.drpc.org'],
+    fuji: ['https://api.avax-test.network/ext/bc/C/rpc', 'https://avalanche-fuji.drpc.org'],
+  },
   apiKeys: {
     coinmarketcap: process.env.COINMARKETCAP_API_KEY ?? '',
     coingecko: process.env.COINGECKO_API_KEY ?? '',

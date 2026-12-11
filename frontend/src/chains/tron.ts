@@ -2,14 +2,15 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { createBase58check } from '@scure/base';
 import { AbiCoder, HDNodeWallet, SigningKey, concat, formatUnits, getBytes, hexlify, parseUnits, toUtf8String } from 'ethers';
 import type { Chain } from '../constants/chains';
-import { getJson, postJson } from './http';
+import { refusal, sendOnce } from './broadcast';
+import { postJson } from './http';
+import { tronGet, tronHeaders, withNodes } from './nodes';
 import type { ChainAdapter, ChainTx } from './types';
 
 /** m/44'/195'/0'/0/0, same account as TronLink. A Tron address is 0x41 + the EVM-style 20 bytes, base58check. */
 const PATH = "m/44'/195'/0'/0/0";
 const b58check = createBase58check(sha256);
 const API_KEY = process.env.EXPO_PUBLIC_TRONGRID_API_KEY;
-const headers = (): Record<string, string> => (API_KEY ? { 'TRON-PRO-API-KEY': API_KEY } : {});
 
 const wallet = (seed: Uint8Array) => HDNodeWallet.fromSeed(seed).derivePath(PATH);
 const fromHex41 = (hex: string) => b58check.encode(getBytes(hex.startsWith('0x') ? hex : `0x${hex}`));
@@ -27,7 +28,8 @@ const varint = (v: bigint) => {
   return hexlify(new Uint8Array(out)).slice(2);
 };
 
-const post = <T>(chain: Chain, path: string, body: unknown) => postJson<T>(`${chain.rpcUrl}${path}`, body, headers());
+const postTo = <T>(url: string, path: string, body: unknown) => postJson<T>(`${url}${path}`, body, tronHeaders(url, API_KEY));
+const post = <T>(chain: Chain, path: string, body: unknown) => withNodes(chain, (url) => postTo<T>(url, path, body));
 
 const getAccount = (chain: Chain, address: string) =>
   post<{ balance?: number; address?: string }>(chain, '/wallet/getaccount', { address, visible: true });
@@ -36,18 +38,33 @@ interface TronTx { txID: string; raw_data: unknown; raw_data_hex: string; Error?
 
 const ownerOf = (seed: Uint8Array) => b58check.encode(getBytes(concat(['0x41', wallet(seed).address])));
 
-/** Checks the txID is the hash of the bytes being signed, signs, broadcasts. Returns the txID. */
-async function signAndBroadcast(chain: Chain, seed: Uint8Array, tx: TronTx) {
-  if (hexlify(sha256(getBytes(`0x${tx.raw_data_hex}`))).slice(2) !== tx.txID.toLowerCase()) throw new Error('Transaction id mismatch');
-  const signature = strip0x(new SigningKey(wallet(seed).privateKey).sign(`0x${tx.txID}`).serialized);
-  const res = await post<{ result?: boolean; code?: string; message?: string }>(chain, '/wallet/broadcasttransaction', { ...tx, signature: [signature], visible: true });
-  if (!res.result) {
+/** Broadcast replies that mean the node is busy, not that the transaction is bad. */
+const TRON_BUSY = ['SERVER_BUSY', 'NO_CONNECTION', 'NOT_ENOUGH_EFFECTIVE_CONNECTION', 'BLOCK_UNSOLIDIFIED'];
+
+/**
+ * Checks the txID is the hash of the bytes being signed, signs, broadcasts. Returns the txID.
+ * `key` identifies the payment, so retrying it can't pay twice (see sendOnce).
+ */
+const signAndBroadcast = (chain: Chain, seed: Uint8Array, key: string, build: () => Promise<TronTx>) => sendOnce({
+  chain,
+  key,
+  sign: async () => {
+    const tx = await build();
+    if (hexlify(sha256(getBytes(`0x${tx.raw_data_hex}`))).slice(2) !== tx.txID.toLowerCase()) throw new Error('Transaction id mismatch');
+    const signature = strip0x(new SigningKey(wallet(seed).privateKey).sign(`0x${tx.txID}`).serialized);
+    return { raw: JSON.stringify({ ...tx, signature: [signature], visible: true }), hash: tx.txID };
+  },
+  submit: async (url, raw) => {
+    const res = await postTo<{ result?: boolean; code?: string; message?: string }>(url, '/wallet/broadcasttransaction', JSON.parse(raw));
+    if (res.result) return;
+    if (res.code && TRON_BUSY.includes(res.code)) throw new Error(res.code);
+    if (res.code === 'DUP_TRANSACTION_ERROR') throw refusal(res.code); // sendOnce counts this as sent
     let msg = res.code ?? 'Broadcast failed';
     try { if (res.message) msg = toUtf8String(`0x${res.message}`); } catch { /* message was not hex */ }
-    throw new Error(msg);
-  }
-  return tx.txID;
-}
+    throw refusal(msg);
+  },
+  seen: async (url, hash) => !!(await postTo<{ txID?: string }>(url, '/wallet/gettransactionbyid', { value: hash })).txID,
+});
 
 /** Waits until a transaction is in a block; throws if its contract call failed. */
 async function waitForTx(chain: Chain, txID: string, timeoutMs = 90_000) {
@@ -89,20 +106,20 @@ export async function tronApprove(chain: Chain, seed: Uint8Array, token: string,
   if (!hex.includes(`0a15${toHex41(owner)}1215${toHex41(token)}`.toLowerCase()) || !hex.includes(`095ea7b3${parameter}`.toLowerCase())) {
     throw new Error('Node returned an approval that does not match');
   }
-  await waitForTx(chain, await signAndBroadcast(chain, seed, tx));
+  await waitForTx(chain, await signAndBroadcast(chain, seed, tx.txID, async () => tx));
 }
 
 /**
  * Signs a swap transaction built elsewhere (LI.FI) after checking it is sent by this wallet to the
  * expected contract with the expected TRX value. Returns the txID.
  */
-export async function tronSignAndSendRaw(chain: Chain, seed: Uint8Array, tx: TronTx, contract: string, callValue: bigint) {
+export async function tronSignAndSendRaw(chain: Chain, seed: Uint8Array, tx: TronTx, contract: string, callValue: bigint, idKey?: string) {
   const owner = ownerOf(seed);
   const hex = tx.raw_data_hex.toLowerCase();
   if (!hex.includes(`0a15${toHex41(owner)}1215${toHex41(contract)}`.toLowerCase())) throw new Error('Swap transaction is not for this wallet');
   // call_value is field 3 of TriggerSmartContract; absent when zero.
   if (callValue > 0n && !hex.includes(`18${varint(callValue)}`)) throw new Error('Swap transaction value does not match');
-  return signAndBroadcast(chain, seed, tx);
+  return signAndBroadcast(chain, seed, idKey ?? tx.txID, async () => tx);
 }
 interface TronHistoryTx {
   txID: string;
@@ -143,16 +160,19 @@ export const tronAdapter: ChainAdapter = {
     const w = wallet(seed);
     const from = b58check.encode(getBytes(concat(['0x41', w.address])));
     const sun = parseUnits(amount, 6);
-    const tx = await post<TronTx>(chain, '/wallet/createtransaction', { owner_address: from, to_address: to, amount: Number(sun), visible: true });
-    if (tx.Error || !tx.raw_data_hex) throw new Error(tx.Error ?? 'Could not build transaction');
-    // The node built this tx: check the bytes we sign are exactly our transfer before signing.
-    const expected = `0a15${toHex41(from)}1215${toHex41(to)}18${varint(sun)}`;
-    if (!tx.raw_data_hex.toLowerCase().includes(expected.toLowerCase())) throw new Error('Node returned a transaction that does not match this transfer');
-    return { hash: await signAndBroadcast(chain, seed, tx), from };
+    const hash = await signAndBroadcast(chain, seed, [chain.id, from, to, sun].join('|'), async () => {
+      const tx = await post<TronTx>(chain, '/wallet/createtransaction', { owner_address: from, to_address: to, amount: Number(sun), visible: true });
+      if (tx.Error || !tx.raw_data_hex) throw new Error(tx.Error ?? 'Could not build transaction');
+      // The node built this tx: check the bytes we sign are exactly our transfer before signing.
+      const expected = `0a15${toHex41(from)}1215${toHex41(to)}18${varint(sun)}`;
+      if (!tx.raw_data_hex.toLowerCase().includes(expected.toLowerCase())) throw new Error('Node returned a transaction that does not match this transfer');
+      return tx;
+    });
+    return { hash, from };
   },
 
   async history(chain, address) {
-    const res = await getJson<{ data: TronHistoryTx[] }>(`${chain.rpcUrl}/v1/accounts/${address}/transactions?limit=25`, headers());
+    const res = await tronGet<{ data: TronHistoryTx[] }>(chain, `/v1/accounts/${address}/transactions?limit=25`, API_KEY);
     return res.data
       .filter((t) => t.raw_data.contract[0]?.type === 'TransferContract')
       .map((t): ChainTx => {

@@ -3,7 +3,9 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha512 } from '@noble/hashes/sha2.js';
 import { base58, base64 } from '@scure/base';
 import { concat, formatUnits, getBytes, parseUnits, toUtf8Bytes } from 'ethers';
+import { sendOnce } from './broadcast';
 import { rpc } from './http';
+import { isNodeFailure, withNodes } from './nodes';
 import type { Chain } from '../constants/chains';
 import { SOL_TYPES, SolAddressType, getSolType } from './solType';
 import type { ChainAdapter, ChainTx } from './types';
@@ -33,19 +35,8 @@ const u64le = (v: bigint) => {
   return b;
 };
 
-/** JSON-RPC on the main URL, then each backup: public Solana RPCs often rate-limit (HTTP 429) phones. */
-async function call<T>(chain: Chain, method: string, params: unknown[]): Promise<T> {
-  const urls = [chain.rpcUrl, ...(chain.fallbackRpcUrls ?? [])];
-  let last: unknown;
-  for (const url of urls) {
-    try {
-      return await rpc<T>(url, method, params);
-    } catch (e) {
-      last = e;
-    }
-  }
-  throw last;
-}
+/** JSON-RPC read with failover: public Solana RPCs often rate-limit (HTTP 429) phones. */
+const call = <T>(chain: Chain, method: string, params: unknown[]) => withNodes(chain, (url) => rpc<T>(url, method, params));
 
 /** Runs `fn` over items a few at a time, so history doesn't fire 15 requests at once. */
 async function inBatches<A, B>(items: A[], size: number, fn: (a: A) => Promise<B>): Promise<B[]> {
@@ -72,7 +63,7 @@ function transferMessage(from: Uint8Array, to: Uint8Array, lamports: bigint, blo
  * Signs a serialized transaction built elsewhere (e.g. a swap route) where this wallet is the
  * fee payer (signer 0), then broadcasts it. Returns the signature.
  */
-export async function signAndSendRaw(chain: Chain, seed: Uint8Array, txBase64: string) {
+export async function signAndSendRaw(chain: Chain, seed: Uint8Array, txBase64: string, idKey?: string) {
   const priv = privateKey(seed);
   const tx = base64.decode(txBase64);
   const n = tx[0];
@@ -83,9 +74,21 @@ export async function signAndSendRaw(chain: Chain, seed: Uint8Array, txBase64: s
   if (base58.encode(message.slice(off, off + 32)) !== base58.encode(ed25519.getPublicKey(priv))) {
     throw new Error('Swap transaction is not for this wallet');
   }
-  tx.set(ed25519.sign(message, priv), 1);
-  return call<string>(chain, 'sendTransaction', [base64.encode(tx), { encoding: 'base64', preflightCommitment: 'confirmed' }]);
+  const signature = ed25519.sign(message, priv);
+  tx.set(signature, 1);
+  const hash = base58.encode(signature);
+  return broadcast(chain, idKey ?? hash, async () => ({ raw: base64.encode(tx), hash }));
 }
+
+/** A transaction's id is its first signature, so it is known before broadcasting. */
+const broadcast = (chain: Chain, key: string, sign: () => Promise<{ raw: string; hash: string }>) => sendOnce({
+  chain,
+  key,
+  sign,
+  submit: (url, raw) => rpc(url, 'sendTransaction', [raw, { encoding: 'base64', preflightCommitment: 'confirmed' }]),
+  seen: async (url, hash) =>
+    !!(await rpc<{ value: (object | null)[] }>(url, 'getSignatureStatuses', [[hash], { searchTransactionHistory: true }])).value[0],
+});
 
 interface SigInfo { signature: string; blockTime: number | null; err: unknown; confirmationStatus?: string }
 interface ParsedTx {
@@ -118,12 +121,32 @@ export const solanaAdapter: ChainAdapter = {
     const from = ed25519.getPublicKey(priv);
     const toKey = base58.decode(to);
     if (base58.encode(from) === to) throw new Error('Cannot send to your own address');
-    const { value } = await call<{ value: { blockhash: string } }>(chain, 'getLatestBlockhash', [{ commitment: 'finalized' }]);
-    const message = transferMessage(from, toKey, parseUnits(amount, 9), value.blockhash);
-    const signature = ed25519.sign(message, priv);
-    const tx = getBytes(concat([new Uint8Array([1]), signature, message]));
-    const hash = await call<string>(chain, 'sendTransaction', [base64.encode(tx), { encoding: 'base64', preflightCommitment: 'confirmed' }]);
+    const lamports = parseUnits(amount, 9);
+    const hash = await broadcast(chain, [chain.id, base58.encode(from), to, lamports].join('|'), async () => {
+      const { value } = await call<{ value: { blockhash: string } }>(chain, 'getLatestBlockhash', [{ commitment: 'finalized' }]);
+      const message = transferMessage(from, toKey, lamports, value.blockhash);
+      const signature = ed25519.sign(message, priv);
+      return { raw: base64.encode(getBytes(concat([new Uint8Array([1]), signature, message]))), hash: base58.encode(signature) };
+    });
     return { hash, from: base58.encode(from) };
+  },
+
+  async simulate(chain, from, to, amount) {
+    const message = transferMessage(base58.decode(from), base58.decode(to), parseUnits(amount, 9), base58.encode(new Uint8Array(32)));
+    const tx = base64.encode(getBytes(concat([new Uint8Array([1]), new Uint8Array(64), message]))); // unsigned
+    const failed = (why: string) => ({ ran: true, warnings: [], problem: `This payment would fail: ${why}` });
+    try {
+      const { value } = await call<{ value: { err: unknown } }>(chain, 'simulateTransaction', [
+        tx, { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: 'confirmed' },
+      ]);
+      if (!value.err) return { ran: true, warnings: [] };
+      const err = JSON.stringify(value.err);
+      return failed(/InsufficientFundsForRent/.test(err)
+        ? 'every Solana account must hold about 0.00089 SOL or be empty. Send more to a new address, or leave more in yours.'
+        : err);
+    } catch (e: any) {
+      return isNodeFailure(e) ? { ran: false, warnings: [] } : failed(e.message);
+    }
   },
 
   async history(chain, address) {

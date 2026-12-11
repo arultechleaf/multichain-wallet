@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { getBtcType } from '../../../chains/btcType';
-import { SwapQuote, SwapStatus, executeSwap, getSwapQuote, getSwapStatus, isNative, swapAssets, swapDestinations, swapSupported } from '../../../chains/swap';
+import { SwapQuote, SwapStatus, bridgeRiskText, executeSwap, getSwapQuote, getSwapStatus, isNative, swapAssets, swapDestinations, swapSupported } from '../../../chains/swap';
 import { liquiditySupported } from '../../../chains/liquidity';
 import type { Token } from '../../../chains/tokens';
 import { confirmWithPassword } from '../../../components/PasswordPrompt';
@@ -340,6 +340,8 @@ function Swap() {
           </span>
         </Card>
       )}
+
+      {quote && crossChain && <p className="rounded-xl bg-amber-50 p-3 text-xs text-warning">{bridgeRiskText(quote)}</p>}
 
       <ErrorText>{err ?? (!busy && status && status !== 'Cancelled' ? status : null)}</ErrorText>
       <Button className="w-full py-3.5 text-base" loading={busy} disabled={!quote || busy || over} onClick={swap}>{cta}</Button>

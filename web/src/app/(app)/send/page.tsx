@@ -10,9 +10,11 @@ import { getChain, txLink } from '../../../constants/chains';
 import { useBalance } from '../../../hooks/useBalance';
 import { useFiat } from '../../../hooks/useFx';
 import { usePrice } from '../../../hooks/usePrice';
+import { usePreview } from '../../../hooks/usePreview';
 import { useSend } from '../../../hooks/useSend';
 import { chainService } from '../../../services/chain.service';
 import { useAppStore, useChainAddress } from '../../../store';
+import { contactsFor, findContact, useContacts } from '../../../store/contacts';
 import { useHistory } from '../../../hooks/useHistory';
 import { checkAddress, riskText } from '../../../utils/addressCheck';
 import { formatAmount, shortAddress } from '../../../utils/format';
@@ -56,6 +58,9 @@ function Send() {
   const [typed, setTyped] = useState('');
   const addresses = useAppStore((s) => s.addresses);
   const history = useHistory();
+  const contacts = useContacts();
+  const [label, setLabel] = useState('');
+  const [labelErr, setLabelErr] = useState<string | null>(null);
 
   useEffect(() => {
     setOptions(null);
@@ -70,8 +75,11 @@ function Send() {
   const validTo = !!addr && chainService.isValidAddress(chainId, addr);
   const validAmount = isValidAmount(amount, chain.decimals) && Number(amount) > 0;
   const over = validAmount && balance !== null && Number(amount) + Number(fee ?? 0) > Number(balance);
+  const saved = contactsFor(contacts.items, chain);
+  const contact = findContact(contacts.items, chain, addr);
+  const { preview, error: previewErr } = usePreview(review && !sentHash, chainId, from, addr, amount, choice);
   // Address poisoning / first-time / self checks.
-  const risk = validTo ? checkAddress(addr, Object.values(addresses), history.items.map((t) => t.counterparty), chain.family === 'evm') : null;
+  const risk = validTo ? checkAddress(addr, Object.values(addresses), [...saved.map((c) => c.address), ...history.items.map((t) => t.counterparty)], chain.family === 'evm') : null;
   const riskMsg = risk ? riskText(risk) : null;
   useEffect(() => setAckRisk(false), [addr]);
   // Large send: more than half the balance must be confirmed by typing the amount.
@@ -95,6 +103,10 @@ function Send() {
   const onTo = (v: string) => {
     const p = parsePaymentUri(v);
     if (p) { setTo(p.address); if (p.amount) setAmount(p.amount); } else setTo(v);
+  };
+  const saveContact = async () => {
+    setLabelErr(null);
+    try { await contacts.save(chainId, addr, label); setLabel(''); } catch (e: any) { setLabelErr(e.message); }
   };
   const paste = async () => { try { onTo((await navigator.clipboard.readText()).trim()); } catch { /* permission denied */ } };
 
@@ -142,13 +154,25 @@ function Send() {
             {fiat(amount, price) && <p className="text-sm text-muted">≈ {fiat(amount, price)}</p>}
           </div>
           <div className="space-y-3 rounded-2xl bg-surface p-4 text-sm">
-            <Line k="To" v={<span className="font-mono">{shortAddress(addr)}</span>} />
+            <Line k="To" v={<>{contact && <span className="block font-semibold">{contact.label}</span>}<span className="font-mono text-xs break-all">{addr}</span></>} />
             <Line k="Network" v={chain.name} />
             {options && <Line k="Fee speed" v={speed === 'custom' ? `Custom · ${custom} ${options[0]?.unit}` : `${LABEL[speed]} · ${options.find((o) => o.speed === speed)?.eta ?? ''}`} />}
             <Line k="Network fee" v={fee ? `${trim8(fee)} ${chain.symbol}${fiat(fee, price) ? ` (≈ ${fiat(fee, price)})` : ''}` : '…'} />
             {isBtc && <Line k="Replace-By-Fee" v={rbf ? 'On' : 'Off'} />}
             <div className="border-t border-line pt-3"><Line k="Total" v={<span className="font-bold">{trim8(total)} {chain.symbol}</span>} /></div>
           </div>
+          {preview ? (
+            <div className="space-y-3 rounded-2xl border border-line p-4 text-sm">
+              <Line k="Balance now" v={`${trim8(preview.before)} ${chain.symbol}`} />
+              <Line k="Balance after" v={`${trim8(preview.after)} ${chain.symbol}`} />
+              <Line k="Most that can leave" v={<span className="font-bold">{trim8(preview.maxSpend)} {chain.symbol}</span>} />
+              <p className="text-xs text-muted">{preview.simulated ? 'Simulated on the network before signing.' : `Checked against your balance. ${chain.name} payments can't be simulated right now.`}</p>
+            </div>
+          ) : !previewErr && <p className="text-center text-sm text-muted">Checking the payment…</p>}
+          {preview?.warnings.map((w) => (
+            <p key={w} className="flex gap-2 rounded-xl bg-amber-50 p-3 text-xs text-warning"><AlertTriangle className="h-4 w-4 shrink-0" /> {w}</p>
+          ))}
+          <ErrorText>{preview?.problem ?? previewErr}</ErrorText>
           {large && (
             <div className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-warning">
               <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="h-4 w-4" /> Large transfer: more than half of your {chain.symbol} balance.</p>
@@ -158,7 +182,7 @@ function Send() {
             </div>
           )}
           <ErrorText>{status && !busy && status !== 'Cancelled' ? status : null}</ErrorText>
-          <Button className="w-full py-3.5 text-base" loading={busy} disabled={!fee || !typedOk} onClick={() => send(addr, amount, choice)}>
+          <Button className="w-full py-3.5 text-base" loading={busy} disabled={!fee || !typedOk || !preview || !!preview.problem} onClick={() => send(addr, amount, choice)}>
             {busy ? status ?? 'Sending…' : 'Confirm & send'}
           </Button>
         </Card>
@@ -188,6 +212,24 @@ function Send() {
         </div>
         <input value={to} onChange={(e) => onTo(e.target.value)} spellCheck={false} placeholder={`${chain.name} address`}
           className={cx('w-full rounded-2xl border bg-white px-4 py-3.5 font-mono text-sm outline-none focus:ring-2 focus:ring-tint', addr && !validTo ? 'border-danger' : 'border-line focus:border-primary')} />
+        {!addr && saved.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {saved.map((c) => (
+              <button key={c.address} onClick={() => setTo(c.address)} title={c.address} className="rounded-full border border-line px-3 py-1 text-xs font-semibold hover:border-primary">
+                {c.label} <span className="font-mono font-normal text-muted">{shortAddress(c.address)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {contact && <p className="flex items-center gap-1 text-xs font-semibold text-success"><Check className="h-3.5 w-3.5" /> {contact.label} (address book)</p>}
+        {validTo && !contact && risk?.level !== 'danger' && (
+          <div className="flex gap-2">
+            <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder={`Save to address book as…`}
+              className="min-w-0 flex-1 rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-primary" />
+            <Button variant="secondary" disabled={!label.trim()} onClick={saveContact}>Save</Button>
+          </div>
+        )}
+        {labelErr && <p className="text-xs text-danger">{labelErr}</p>}
         {addr && !validTo && <p className="text-xs text-danger">Not a valid {chain.name} address</p>}
         {risk && riskMsg && (
           <div className={cx('flex gap-2 rounded-xl p-3 text-xs', risk.level === 'danger' ? 'border border-red-200 bg-red-50 text-danger' : risk.level === 'warn' ? 'bg-amber-50 text-warning' : 'bg-tint text-ink')}>

@@ -90,6 +90,8 @@ export default function SettingsScreen() {
             ...CURRENCIES.map((c) => ({ text: c === currency ? `${c} ✓` : c, onPress: () => set({ currency: c }) })),
           ])}
         />
+        <Row label="Network nodes" onPress={() => router.push('/nodes')} />
+        <Row label="Address book" onPress={() => router.push('/contacts')} />
         <Row label="Token Market" value="Top 10 tokens" onPress={() => router.push('/market')} />
         <Row
           label="Help and support"

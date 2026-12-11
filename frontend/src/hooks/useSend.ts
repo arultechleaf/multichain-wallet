@@ -1,5 +1,6 @@
 import { parseUnits } from 'ethers';
 import { useState } from 'react';
+import { previewSend } from '../chains/preview';
 import type { FeeChoice } from '../chains/types';
 import { getChain } from '../constants/chains';
 import { authenticate } from '../services/biometric';
@@ -23,9 +24,10 @@ export function useSend() {
     if (!isValidAmount(amount, chain.decimals)) return setStatus(`Invalid amount (max ${chain.decimals} decimals)`);
     setBusy(true);
     try {
-      setStatus('Estimating fee...');
-      const fee = await chainService.estimateFee(chainId, from, to, amount, feeChoice);
-      if (!(await authenticate(`Send ${amount} ${chain.symbol} (fee ~${Number(fee).toFixed(6)} ${chain.symbol})`))) return setStatus('Cancelled');
+      setStatus('Checking the payment...');
+      const check = await previewSend(chain, from, to, amount, feeChoice);
+      if (check.problem) return setStatus(check.problem);
+      if (!(await authenticate(`Send ${amount} ${chain.symbol} (at most ${check.maxSpend} ${chain.symbol} with fee)`))) return setStatus('Cancelled');
       setStatus('Sending...');
       const tx = await chainService.send(chainId, to, amount, feeChoice);
       setStatus(`Sent ${tx.hash}`);

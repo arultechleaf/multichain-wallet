@@ -1,6 +1,7 @@
 'use client';
 import { parseUnits } from 'ethers';
 import { useState } from 'react';
+import { previewSend } from '../chains/preview';
 import type { FeeChoice } from '../chains/types';
 import { confirmWithPassword } from '../components/PasswordPrompt';
 import { getChain } from '../constants/chains';
@@ -24,9 +25,10 @@ export function useSend() {
     if (!isValidAmount(amount, chain.decimals)) return setStatus(`Invalid amount (max ${chain.decimals} decimals)`);
     setBusy(true);
     try {
-      setStatus('Estimating fee...');
-      const fee = await chainService.estimateFee(chainId, from, to, amount, feeChoice);
-      if (!(await confirmWithPassword(`Send ${amount} ${chain.symbol} to ${to} (fee ~${Number(fee).toFixed(6)} ${chain.symbol})`))) return setStatus('Cancelled');
+      setStatus('Checking the payment...');
+      const check = await previewSend(chain, from, to, amount, feeChoice);
+      if (check.problem) return setStatus(check.problem);
+      if (!(await confirmWithPassword(`Send ${amount} ${chain.symbol} to ${to}. At most ${check.maxSpend} ${chain.symbol} leaves your wallet, fee included.`))) return setStatus('Cancelled');
       setStatus('Sending...');
       const tx = await chainService.send(chainId, to, amount, feeChoice);
       setStatus(null);

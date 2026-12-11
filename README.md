@@ -39,4 +39,4 @@ npm install
 npm start               # Expo; scan the QR code with Expo Go
 ```
 
-See [backend/docs](backend/docs) for details.
+See [backend/docs](backend/docs) for details, and [requirements.md](backend/docs/requirements.md) for what is and is not built yet.

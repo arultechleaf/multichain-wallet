@@ -2,6 +2,7 @@ import { tokensFor } from './tokens';
 import { formatUnits } from 'ethers';
 import type { Chain } from '../constants/chains';
 import { getJson, rpc } from './http';
+import { tronGet, withNodes } from './nodes';
 import { isNative, lifiChain } from './swap';
 import { Token, tokenBalances } from './tokens';
 
@@ -82,9 +83,9 @@ async function heldRaw(chain: Chain, owner: string): Promise<Record<string, bigi
     for (const b of r.balances[String(chain.chainId)] ?? []) out[b.address.toLowerCase()] = BigInt(b.amount);
   } else if (chain.family === 'solana') {
     for (const programId of SPL_PROGRAMS) {
-      const r = await rpc<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }[] }>(
-        chain.rpcUrl, 'getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }],
-      );
+      const r = await withNodes(chain, (u) => rpc<{ value: { account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string } } } } } }[] }>(
+        u, 'getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }],
+      ));
       for (const a of r.value) {
         const { mint, tokenAmount } = a.account.data.parsed.info;
         out[mint] = (out[mint] ?? 0n) + BigInt(tokenAmount.amount);
@@ -92,7 +93,7 @@ async function heldRaw(chain: Chain, owner: string): Promise<Record<string, bigi
     }
   } else if (chain.family === 'tron') {
     const key = process.env.NEXT_PUBLIC_TRONGRID_API_KEY;
-    const r = await getJson<{ data?: { trc20?: Record<string, string>[] }[] }>(`${chain.rpcUrl}/v1/accounts/${owner}`, key ? { 'TRON-PRO-API-KEY': key } : {});
+    const r = await tronGet<{ data?: { trc20?: Record<string, string>[] }[] }>(chain, `/v1/accounts/${owner}`, key);
     for (const m of r.data?.[0]?.trc20 ?? []) for (const [c, v] of Object.entries(m)) out[c] = BigInt(v);
   }
   return out;

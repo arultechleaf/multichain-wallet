@@ -11,9 +11,11 @@ import { getChain, txLink } from '../src/constants/chains';
 import { colors } from '../src/constants/theme';
 import { useBalance } from '../src/hooks/useBalance';
 import { usePrice } from '../src/hooks/usePrice';
+import { usePreview } from '../src/hooks/usePreview';
 import { useSend } from '../src/hooks/useSend';
 import { chainService } from '../src/services/chain.service';
 import { useAppStore, useChainAddress } from '../src/store';
+import { contactsFor, findContact, useContacts } from '../src/store/contacts';
 import { useHistory } from '../src/hooks/useHistory';
 import { checkAddress, riskText } from '../src/utils/addressCheck';
 import { formatAmount, shortAddress } from '../src/utils/format';
@@ -28,6 +30,8 @@ const floor = (n: number, d: number) => {
   const f = 10 ** Math.min(d, 8);
   return (Math.floor(n * f) / f).toFixed(Math.min(d, 8)).replace(/\.?0+$/, '');
 };
+
+const trim8 = (n: string) => Number(n).toFixed(8).replace(/\.?0+$/, '');
 
 export default function SendScreen() {
   const params = useLocalSearchParams<{ to?: string; amount?: string }>();
@@ -52,6 +56,8 @@ export default function SendScreen() {
   const [typed, setTyped] = useState('');
   const addresses = useAppStore((st) => st.addresses);
   const history = useHistory();
+  const contacts = useContacts();
+  const [label, setLabel] = useState('');
 
   useEffect(() => {
     if (params.to) setTo(params.to);
@@ -72,8 +78,11 @@ export default function SendScreen() {
   const validTo = !!addr && chainService.isValidAddress(chainId, addr);
   const validAmount = isValidAmount(amount, chain.decimals);
   const over = validAmount && balance !== null && Number(amount) + Number(fee ?? 0) > Number(balance);
+  const saved = contactsFor(contacts.items, chain);
+  const contact = findContact(contacts.items, chain, addr);
+  const { preview, error: previewErr } = usePreview(review && !sentHash, chainId, from, addr, amount, choice);
   // Address poisoning / first-time / self checks.
-  const risk = validTo ? checkAddress(addr, Object.values(addresses), history.items.map((x) => x.counterparty), chain.family === 'evm') : null;
+  const risk = validTo ? checkAddress(addr, Object.values(addresses), [...saved.map((c) => c.address), ...history.items.map((x) => x.counterparty)], chain.family === 'evm') : null;
   const riskMsg = risk ? riskText(risk) : null;
   useEffect(() => setAckRisk(false), [addr]);
   // Large send: more than half the balance must be confirmed by typing the amount.
@@ -95,6 +104,8 @@ export default function SendScreen() {
     return () => { live = false; clearTimeout(t); };
   }, [addr, amount, chainId, from, speed, custom, validTo, validAmount, rbf]);
 
+  const saveContact = () =>
+    contacts.save(chainId, addr, label).then(() => setLabel(''), (e) => Alert.alert('Not saved', e.message));
   const paste = async () => setTo((await Clipboard.getStringAsync()).trim());
 
   const max = async () => {
@@ -142,12 +153,22 @@ export default function SendScreen() {
           {fiat(amount, price) ? <Body>{`≈ ${fiat(amount, price)}`}</Body> : null}
         </View>
         <View style={s.box}>
-          <Line label="To" value={shortAddress(addr)} />
+          <Line label="To" value={contact ? `${contact.label}\n${addr}` : addr} />
           <Line label="Network" value={chain.name} />
           {isBtc ? <Line label="Replace-By-Fee" value={rbf ? 'On' : 'Off'} /> : null}
           <Line label="Network fee" value={fee ? `${Number(fee).toFixed(8).replace(/0+$/, '')} ${chain.symbol}${fiat(fee, price) ? ` (≈ ${fiat(fee, price)})` : ''}` : '...'} />
           <Line label="Total" value={`${total.toFixed(8).replace(/\.?0+$/, '')} ${chain.symbol}`} strong />
         </View>
+        {preview ? (
+          <View style={s.box}>
+            <Line label="Balance now" value={`${trim8(preview.before)} ${chain.symbol}`} />
+            <Line label="Balance after" value={`${trim8(preview.after)} ${chain.symbol}`} />
+            <Line label="Most that can leave" value={`${trim8(preview.maxSpend)} ${chain.symbol}`} strong />
+            <Text style={s.muted}>{preview.simulated ? 'Simulated on the network before signing.' : `Checked against your balance. ${chain.name} payments can't be simulated right now.`}</Text>
+          </View>
+        ) : !previewErr ? <ActivityIndicator color={colors.primary} /> : null}
+        {preview?.warnings.map((w) => <View key={w} style={[s.risk, s.riskWarn]}><Text style={[s.riskText, { color: colors.warning }]}>{w}</Text></View>)}
+        {preview?.problem || previewErr ? <Text style={s.err}>{preview?.problem ?? previewErr}</Text> : null}
         {large ? (
           <View style={[s.risk, s.riskWarn]}>
             <Text style={[s.riskText, { fontWeight: '700', color: colors.warning }]}>{`Large transfer: more than half of your ${chain.symbol} balance. Type ${amount} to confirm.`}</Text>
@@ -155,7 +176,7 @@ export default function SendScreen() {
           </View>
         ) : null}
         {status && <Body color={status.startsWith('Sent') ? colors.success : colors.danger}>{status}</Body>}
-        <Button label={busy ? 'Sending...' : 'Confirm & send'} disabled={busy || !fee || !typedOk} onPress={() => send(addr, amount, choice)} />
+        <Button label={busy ? 'Sending...' : 'Confirm & send'} disabled={busy || !fee || !typedOk || !preview || !!preview.problem} onPress={() => send(addr, amount, choice)} />
         <Button label="Edit" variant="ghost" disabled={busy} onPress={() => setReview(false)} />
       </Screen>
     );
@@ -183,6 +204,18 @@ export default function SendScreen() {
         value={to}
         onChangeText={setTo}
       />
+      {!addr && saved.length ? (
+        <View style={s.contacts}>
+          {saved.map((c) => <Chip key={c.address} icon="user" label={`${c.label} ${shortAddress(c.address)}`} onPress={() => setTo(c.address)} />)}
+        </View>
+      ) : null}
+      {contact ? <Text style={[s.muted, { color: colors.success, fontWeight: '700' }]}>{`${contact.label} (address book)`}</Text> : null}
+      {validTo && !contact && risk?.level !== 'danger' ? (
+        <View style={s.saveRow}>
+          <TextInput style={[s.input, { flex: 1, padding: 12 }]} value={label} onChangeText={setLabel} maxLength={40} placeholder="Save to address book as..." placeholderTextColor={colors.muted} />
+          <Chip icon="bookmark" label="Save" onPress={saveContact} />
+        </View>
+      ) : null}
       {addr && !validTo ? <Text style={s.err}>{`Not a valid ${chain.name} address`}</Text> : null}
       {risk && riskMsg ? (
         <View style={[s.risk, risk.level === 'danger' ? s.riskDanger : risk.level === 'warn' ? s.riskWarn : s.riskInfo]}>
@@ -343,5 +376,7 @@ const s = StyleSheet.create({
   riskWarn: { backgroundColor: '#FFFBEB' },
   riskInfo: { backgroundColor: colors.tint },
   riskText: { flex: 1, fontSize: 12, color: colors.text, lineHeight: 17 },
+  contacts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  saveRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   ackRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

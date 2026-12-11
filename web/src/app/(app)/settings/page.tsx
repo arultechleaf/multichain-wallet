@@ -110,6 +110,8 @@ export default function Settings() {
             On: EVM testnets (Sepolia, BNB Testnet, Amoy, Fuji) use a different address from your mainnet one, so test and real coins never share an address.
             Coins already on your current testnet address stay there; turn this off to see them again.
           </p>
+          <Link href="/settings/nodes" className="flex items-center justify-between text-sm font-medium">Network nodes <ChevronRight className="h-4 w-4 text-muted" /></Link>
+          <Link href="/settings/contacts" className="flex items-center justify-between text-sm font-medium">Address book <ChevronRight className="h-4 w-4 text-muted" /></Link>
           <Link href="/market" className="flex items-center justify-between text-sm font-medium">Token Market <ChevronRight className="h-4 w-4 text-muted" /></Link>
           <p className="text-xs text-muted">Backend: {API_URL} · {token ? <span className="text-success">signed in</span> : <span className="text-warning">offline</span>}</p>
         </Card>
