@@ -14,7 +14,8 @@ export interface PoolSwap { pair: string; time: number; volume: number; block: n
 const SWAP_TOPIC = '0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822';
 /** The free node that searches logs; it allows at most 50,000 blocks per request. */
 const LOG_NODE = 'https://bsc-testnet-rpc.publicnode.com';
-const STEP = 50_000;
+/** Blocks per eth_getLogs call: publicnode allows at most 10,000 (it refused 50,000). */
+const STEP = 10_000;
 const TTL = 60_000;
 
 interface Log { address: string; blockNumber: string; data: string }
