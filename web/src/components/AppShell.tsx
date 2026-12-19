@@ -84,12 +84,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             <ChainPicker value={chainId} onChange={setChain} />
             <WalletMenu name={name} />
           </div>
-          <nav className="flex min-w-0 items-center justify-center gap-0.5 overflow-x-auto [scrollbar-width:none] sm:gap-1">
+          {/* justify-center-safe: centred when it fits, starts at the left (never clipped) when it doesn't */}
+          <nav className="no-scrollbar flex min-w-0 items-center justify-center-safe gap-0.5 overflow-x-auto sm:gap-1">
             {NAV.map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href} title={label}
                 className={cx('flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-2 text-sm sm:px-3 font-medium whitespace-nowrap transition',
                   active(href) ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white shadow-md shadow-violet-500/30' : 'text-muted hover:bg-surface hover:text-ink')}>
-                <Icon className="h-4 w-4" strokeWidth={active(href) ? 2.2 : 1.8} /> <span className={active(href) ? '' : 'hidden xl:inline'}>{label}</span>
+                <Icon className="h-4 w-4" strokeWidth={active(href) ? 2.2 : 1.8} /> <span className={active(href) ? '' : 'hidden 2xl:inline'}>{label}</span>
               </Link>
             ))}
           </nav>
