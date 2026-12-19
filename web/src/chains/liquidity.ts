@@ -5,9 +5,28 @@ import { PANCAKE } from './swap';
 import { type Token, tokensFor } from './tokens';
 
 /**
- * PancakeSwap V2 liquidity on BNB Testnet: tBNB + one token, through the same router as the swap.
- * Only existing pools: in an empty pool the first deposit would set the price.
+ * Uniswap-V2-style liquidity: the chain's coin + one token. Only existing pools: in an empty pool the
+ * first deposit would set the price. Router, factory and wrapped coin were checked on chain.
  */
+export interface Dex {
+  name: string;
+  router: string;
+  /** Wrapped coin (WBNB, WETH, WPOL). */
+  weth: string;
+  /** Swap fee paid to liquidity providers' pools, as a fraction. */
+  fee: number;
+  /** Node for the volume chart (eth_getLogs); absent where a week of swaps is too much to read. */
+  logNode?: string;
+  /** Coin kept back for gas when depositing (approve + add). */
+  gasReserve: number;
+}
+export const DEXES: Record<string, Dex> = {
+  'bnb-testnet': { name: 'PancakeSwap V2', ...PANCAKE['bnb-testnet'], fee: 0.002, logNode: 'https://bsc-testnet-rpc.publicnode.com', gasReserve: 0.002 },
+  bnb: { name: 'PancakeSwap V2', router: '0x10ED43C718714eb63d5aA57B78B54704E256024E', weth: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c', fee: 0.0025, gasReserve: 0.002 },
+  ethereum: { name: 'Uniswap V2', router: '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D', weth: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', fee: 0.003, logNode: 'https://ethereum-rpc.publicnode.com', gasReserve: 0.01 },
+  polygon: { name: 'QuickSwap V2', router: '0xa5E0829CaCEd8fFDD4De3c43696c57F7D7A678ff', weth: '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270', fee: 0.003, logNode: 'https://polygon-bor-rpc.publicnode.com', gasReserve: 0.2 },
+};
+export const dexFor = (c: Chain) => DEXES[c.id];
 const ROUTER = [
   'function factory() view returns (address)',
   'function addLiquidityETH(address token, uint256 amountTokenDesired, uint256 amountTokenMin, uint256 amountETHMin, address to, uint256 deadline) payable returns (uint256, uint256, uint256)',
@@ -31,11 +50,11 @@ const SLIPPAGE_BPS = 100n; // 1%
 const withSlippage = (v: bigint) => (v * (10_000n - SLIPPAGE_BPS)) / 10_000n;
 const deadline = () => Math.floor(Date.now() / 1000) + 20 * 60;
 
-export const liquiditySupported = (c: Chain) => !!PANCAKE[c.id];
+export const liquiditySupported = (c: Chain) => !!DEXES[c.id];
 
 /** Tokens that can be paired with the chain's coin (not the wrapped coin itself). */
 export const liquidityTokens = (c: Chain): Token[] =>
-  tokensFor(c).filter((t) => t.contract.toLowerCase() !== PANCAKE[c.id]?.weth.toLowerCase());
+  tokensFor(c).filter((t) => t.contract.toLowerCase() !== DEXES[c.id]?.weth.toLowerCase());
 
 export interface Pool {
   pair: string;
@@ -65,7 +84,7 @@ const pairs = new Map<string, { pair: string; nativeFirst: boolean }>();
 const factories = new Map<string, string>();
 
 async function findPairs(chain: Chain, tokens: Token[]) {
-  const p = PANCAKE[chain.id];
+  const p = DEXES[chain.id];
   const missing = tokens.filter((t) => !pairs.has(`${chain.id}:${t.contract}`));
   if (!missing.length) return;
   let factory = factories.get(chain.id);
@@ -130,7 +149,7 @@ async function approve(signer: ReturnType<typeof evmSigner>, contract: string, s
 
 /** Deposits both sides. Resolves with the hash once broadcast; `wait` resolves when mined and throws if it reverted. */
 export async function addLiquidity(seed: Uint8Array, chain: Chain, token: Token, native: string, amount: string) {
-  const { router } = PANCAKE[chain.id];
+  const { router } = DEXES[chain.id];
   const signer = evmSigner(seed, chain).connect(await evmProvider(chain));
   const eth = parseEther(native), tok = parseUnits(amount, token.decimals);
   const nonce = await approve(signer, token.contract, router, tok);
@@ -141,7 +160,7 @@ export async function addLiquidity(seed: Uint8Array, chain: Chain, token: Token,
 
 /** Withdraws `percent` (1-100) of this wallet's share, at the pool's latest state. */
 export async function removeLiquidity(seed: Uint8Array, chain: Chain, token: Token, percent: number) {
-  const { router } = PANCAKE[chain.id];
+  const { router } = DEXES[chain.id];
   const signer = evmSigner(seed, chain).connect(await evmProvider(chain));
   const before = await getPool(chain, token, signer.address);
   if (!before || before.lp === 0n) throw new Error('You have no liquidity in this pool');

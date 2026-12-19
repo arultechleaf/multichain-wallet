@@ -1,7 +1,7 @@
 'use client';
 import { ArrowLeftRight, Coins, Vault } from 'lucide-react';
 import { useState } from 'react';
-import { DAY, POOL_FEE, type PoolSwap, volumeSince } from '../chains/poolStats';
+import { DAY, type PoolSwap, volumeSince } from '../chains/poolStats';
 import { Card, Segmented, Spinner, cx } from './ui';
 
 export const compact = (v: number) =>
@@ -11,12 +11,12 @@ const RANGES = { '1D': { bars: 24, size: DAY / 24 }, '1W': { bars: 7, size: DAY 
 type Range = keyof typeof RANGES;
 
 /** Volume / fees / TVL of every pool, with a bar per hour (1D) or per 24 hours (1W). */
-export function PoolOverview({ swaps, now, tvl, symbol, error }: { swaps: PoolSwap[] | null; now: number; tvl: number; symbol: string; error: boolean }) {
+export function PoolOverview({ swaps, now, tvl, symbol, error, fee, tracked }: { swaps: PoolSwap[] | null; now: number; tvl: number; symbol: string; error: boolean; fee: number; tracked: boolean }) {
   const [range, setRange] = useState<Range>('1W');
   const [metric, setMetric] = useState<'volume' | 'fees'>('volume');
   const { bars, size } = RANGES[range];
   const total = swaps ? volumeSince(swaps, now - bars * size) : null;
-  const factor = metric === 'fees' ? POOL_FEE : 1;
+  const factor = metric === 'fees' ? fee : 1;
 
   const values = Array.from({ length: bars }, () => 0);
   for (const s of swaps ?? []) {
@@ -34,13 +34,13 @@ export function PoolOverview({ swaps, now, tvl, symbol, error }: { swaps: PoolSw
       <div className="grid gap-5 md:grid-cols-2">
         <div className="grid grid-cols-3 gap-2">
           <Tile icon={ArrowLeftRight} label="Trading volume" value={figure(total)} on={metric === 'volume'} onClick={() => setMetric('volume')} />
-          <Tile icon={Coins} label="Fees generated" value={figure(total === null ? null : total * POOL_FEE)} on={metric === 'fees'} onClick={() => setMetric('fees')} />
+          <Tile icon={Coins} label="Fees generated" value={figure(total === null ? null : total * fee)} on={metric === 'fees'} onClick={() => setMetric('fees')} />
           <Tile icon={Vault} label="Total value locked" value={figure(tvl)} />
         </div>
         <div>
           <p className="mb-2 text-sm font-semibold">{metric === 'volume' ? 'Trading volume' : 'Fees generated'} <span className="font-normal text-muted">({symbol}, per {range === '1D' ? 'hour' : '24 hours'})</span></p>
           {swaps ? <Bars values={values} now={now} size={size} symbol={symbol} /> : (
-            <div className="flex h-40 items-center justify-center text-center text-sm text-muted">{error ? 'Swap history could not be read. Refresh to try again.' : <Spinner />}</div>
+            <div className="flex h-40 items-center justify-center text-center text-sm text-muted">{!tracked ? 'Volume is not tracked on this network: a week of swaps is too much to read from a public node.' : error ? 'Swap history could not be read. Refresh to try again.' : <Spinner />}</div>
           )}
         </div>
       </div>

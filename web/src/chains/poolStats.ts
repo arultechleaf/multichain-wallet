@@ -1,19 +1,15 @@
 import type { Chain } from '../constants/chains';
 import { evmProvider } from './evm';
 import { rpc } from './http';
-import type { Pool } from './liquidity';
+import { DEXES, type Pool } from './liquidity';
 
-/** Swap fee of PancakeSwap V2's BNB Testnet pools, measured from router quotes. */
-export const POOL_FEE = 0.002;
 export const DAY = 86_400_000;
 
-/** One swap in a pool, valued in the chain's coin (tBNB). */
+/** One swap in a pool, valued in the chain's coin. */
 export interface PoolSwap { pair: string; time: number; volume: number; block: number }
 
 /** keccak256("Swap(address,uint256,uint256,uint256,uint256,address)") */
 const SWAP_TOPIC = '0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822';
-/** The free node that searches logs; it allows at most 50,000 blocks per request. */
-const LOG_NODE = 'https://bsc-testnet-rpc.publicnode.com';
 /** Blocks per eth_getLogs call: publicnode allows at most 10,000 (it refused 50,000). */
 const STEP = 10_000;
 const TTL = 60_000;
@@ -50,6 +46,8 @@ export function weekSwaps(chain: Chain, pools: Pool[]): Promise<PoolSwap[]> {
 
 async function read(chain: Chain, pools: Pool[]): Promise<PoolSwap[]> {
   if (!pools.length) return [];
+  const logNode = DEXES[chain.id]?.logNode;
+  if (!logNode) throw new Error('Volume is not tracked on this network');
   const provider = await evmProvider(chain);
   // Block times are steady, so each log's time is interpolated between two known blocks.
   const head = (await provider.getBlock('latest'))!;
@@ -69,8 +67,8 @@ async function read(chain: Chain, pools: Pool[]): Promise<PoolSwap[]> {
   const worker = async () => {
     for (let r = ranges.shift(); r; r = ranges.shift()) {
       const params = [{ address: pools.map((p) => p.pair), topics: [SWAP_TOPIC], fromBlock: `0x${r[0].toString(16)}`, toBlock: `0x${r[1].toString(16)}` }];
-      logs.push(...(await rpc<Log[]>(LOG_NODE, 'eth_getLogs', params)
-        .catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(() => rpc<Log[]>(LOG_NODE, 'eth_getLogs', params)))));
+      logs.push(...(await rpc<Log[]>(logNode, 'eth_getLogs', params)
+        .catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(() => rpc<Log[]>(logNode, 'eth_getLogs', params)))));
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
