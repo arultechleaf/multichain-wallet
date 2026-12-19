@@ -4,7 +4,7 @@
 |---|---|---|
 | Backend (NestJS) + Postgres | Render | `render.yaml` Blueprint |
 | Android / iOS app | Expo EAS Build | `frontend/eas.json` |
-| Web app | Not yet | See "Web" below |
+| Web app (Expo web) | Vercel | `frontend/vercel.json` |
 
 ## 1. Backend on Render
 
@@ -42,9 +42,14 @@ The backend URL is baked in at build time from `EXPO_PUBLIC_API_URL` in `eas.jso
 `EXPO_PUBLIC_*` values from `frontend/.env` (RPC URLs) are not uploaded; add them to the profile's
 `env` in `eas.json` or as EAS environment variables if the build needs them.
 
-## Web
+## 3. Web app on Vercel
 
-EAS Hosting (`npx expo export -p web && eas deploy`) or Vercel can serve an Expo web build, but the
-app is not web-ready: `react-dom` and `react-native-web` are not installed, and the recovery phrase is
-kept in `expo-secure-store`, which has no browser implementation. A web version needs its own
-encrypted key storage (password-derived key, WebCrypto) before it can be hosted.
+1. Vercel → **Add New → Project** → import this repository.
+2. **Root Directory: `frontend`**. Vercel reads `frontend/vercel.json` (build `npx expo export -p web`, output `dist`).
+3. Environment variable: `EXPO_PUBLIC_API_URL` = `https://proofchain-api.onrender.com/api`.
+4. Deploy, then add the Vercel URL (e.g. `https://proofchain-wallet.vercel.app`) to `CORS_ORIGINS` on Render.
+
+In the browser the wallet is encrypted with a password the user sets on first visit (AES-GCM, key
+from PBKDF2-SHA256 with 600k rounds, WebCrypto) and kept in localStorage. Reloading the tab locks it.
+The password cannot be recovered; the recovery phrase restores the wallet. A browser wallet is less
+safe than the phone app (extensions and XSS can reach the page), so keep large amounts on the phone.
