@@ -1,11 +1,11 @@
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { CHAINS } from '../constants/chains';
+import { type Chain, CHAINS } from '../constants/chains';
 import { colors } from '../constants/theme';
 
-/** Horizontal network picker. */
-export const ChainChips = ({ value, onChange }: { value: string; onChange: (id: string) => void }) => (
+/** Horizontal network picker; `only` limits it to some chains. */
+export const ChainChips = ({ value, onChange, only }: { value: string; onChange: (id: string) => void; only?: (c: Chain) => boolean }) => (
   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-    {CHAINS.map((c) => (
+    {CHAINS.filter((c) => !only || only(c)).map((c) => (
       <Pressable key={c.id} onPress={() => onChange(c.id)} style={[s.chip, c.id === value && s.on]}>
         <Text style={[s.text, c.id === value && { color: colors.onPrimary }]}>{c.name}</Text>
       </Pressable>

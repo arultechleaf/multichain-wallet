@@ -92,6 +92,7 @@ export default function SettingsScreen() {
         />
         <Row label="Network nodes" onPress={() => router.push('/nodes')} />
         <Row label="Address book" onPress={() => router.push('/contacts')} />
+        <Row label="Multisig wallets" onPress={() => router.push('/multisig')} />
         <Row label="Token Market" value="Top 10 tokens" onPress={() => router.push('/market')} />
         <Row
           label="Help and support"
