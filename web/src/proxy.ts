@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
  * Strict Content-Security-Policy with a fresh nonce per request: only Next.js's own scripts
  * (which get the nonce) can run. An injected <script> or a script from another site is blocked,
  * which is what keeps the encrypted vault in localStorage safe from XSS.
+ * Plain http is allowed to localhost only, for a node the user runs on this computer.
  */
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -17,7 +18,7 @@ export function proxy(request: NextRequest) {
     style-src 'self' 'unsafe-inline';
     img-src 'self' blob: data: https:;
     font-src 'self';
-    connect-src 'self' https: wss: ${apiOrigin}${isDev ? ' ws:' : ''};
+    connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ${apiOrigin}${isDev ? ' ws:' : ''};
     object-src 'none';
     base-uri 'self';
     form-action 'self';

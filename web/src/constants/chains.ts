@@ -10,7 +10,7 @@ export interface Chain {
   coingeckoId?: string;
   /** JSON-RPC URL (EVM, Solana) or REST API base (Bitcoin: mempool.space-style, Tron: TronGrid). */
   rpcUrl: string;
-  /** EVM + Solana: backup RPCs on other domains, tried in order when rpcUrl fails or rate-limits. */
+  /** Backup nodes run by other providers, tried in order when rpcUrl fails or rate-limits. */
   fallbackRpcUrls?: string[];
   /** Transaction link; `{hash}` is replaced. Empty when the chain has no explorer. */
   txUrl: string;
@@ -46,18 +46,25 @@ const URL = {
   tronNile: process.env.NEXT_PUBLIC_TRON_NILE_API_URL || 'https://nile.trongrid.io',
 };
 
-/** Backup EVM RPCs on other providers' domains (some mobile networks block a single provider). */
+/** Backup nodes on other providers' domains (some mobile networks block a single provider). */
 const FALLBACK: Record<string, string[]> = {
-  ethereum: ['https://eth.llamarpc.com', 'https://eth.drpc.org', 'https://cloudflare-eth.com'],
-  polygon: ['https://polygon-rpc.com', 'https://polygon.drpc.org'],
-  bnb: ['https://bsc-dataseed.bnbchain.org', 'https://bsc.drpc.org'],
+  ethereum: ['https://eth.drpc.org', 'https://1rpc.io/eth'],
+  polygon: ['https://polygon.drpc.org', 'https://1rpc.io/matic', 'https://polygon.gateway.tenderly.co'],
+  bnb: ['https://bsc-dataseed.bnbchain.org'],
   avalanche: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche.drpc.org'],
   arbitrum: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum.drpc.org'],
   optimism: ['https://mainnet.optimism.io', 'https://optimism.drpc.org'],
   base: ['https://mainnet.base.org', 'https://base.drpc.org'],
-  sepolia: ['https://sepolia.drpc.org', 'https://rpc.sepolia.org'],
-  amoy: ['https://rpc-amoy.polygon.technology', 'https://polygon-amoy.drpc.org'],
+  sepolia: ['https://sepolia.gateway.tenderly.co', 'https://1rpc.io/sepolia', 'https://eth-sepolia.api.onfinality.io/public'],
+  amoy: ['https://polygon-amoy.drpc.org', 'https://polygon-amoy.gateway.tenderly.co', 'https://polygon-amoy.api.onfinality.io/public'],
   'bnb-testnet': ['https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://bsc-testnet.drpc.org', 'https://bsc-testnet.bnbchain.org'],
+  bitcoin: ['https://blockstream.info/api'],
+  'bitcoin-testnet': ['https://mempool.emzy.de/testnet4/api'],
+  'bitcoin-testnet3': ['https://blockstream.info/testnet/api'],
+  solana: ['https://solana-rpc.publicnode.com'],
+  'solana-devnet': ['https://solana-devnet.api.onfinality.io/public'],
+  tron: ['https://tron-rpc.publicnode.com', 'https://api.tronstack.io'],
+  'tron-nile': ['https://api.nileex.io'],
   fuji: ['https://api.avax-test.network/ext/bc/C/rpc', 'https://avalanche-fuji.drpc.org'],
 };
 
@@ -67,9 +74,9 @@ const evm = (id: string, chainId: number, name: string, symbol: string, coingeck
 
 export const CHAINS: Chain[] = [
   evm('ethereum', 1, 'Ethereum', 'ETH', 'ethereum', URL.ethereum, 'https://etherscan.io'),
-  { id: 'bitcoin', family: 'bitcoin', name: 'Bitcoin', symbol: 'BTC', decimals: 8, coingeckoId: 'bitcoin', rpcUrl: URL.bitcoin, txUrl: 'https://mempool.space/tx/{hash}', addressUrl: 'https://mempool.space/address/{address}' },
-  { id: 'solana', family: 'solana', name: 'Solana', symbol: 'SOL', decimals: 9, coingeckoId: 'solana', rpcUrl: URL.solana, fallbackRpcUrls: ['https://solana-rpc.publicnode.com'], txUrl: 'https://solscan.io/tx/{hash}', addressUrl: 'https://solscan.io/account/{address}' },
-  { id: 'tron', family: 'tron', name: 'Tron', symbol: 'TRX', decimals: 6, coingeckoId: 'tron', rpcUrl: URL.tron, txUrl: 'https://tronscan.org/#/transaction/{hash}', addressUrl: 'https://tronscan.org/#/address/{address}' },
+  { id: 'bitcoin', family: 'bitcoin', name: 'Bitcoin', symbol: 'BTC', decimals: 8, coingeckoId: 'bitcoin', rpcUrl: URL.bitcoin, fallbackRpcUrls: FALLBACK.bitcoin, txUrl: 'https://mempool.space/tx/{hash}', addressUrl: 'https://mempool.space/address/{address}' },
+  { id: 'solana', family: 'solana', name: 'Solana', symbol: 'SOL', decimals: 9, coingeckoId: 'solana', rpcUrl: URL.solana, fallbackRpcUrls: FALLBACK.solana, txUrl: 'https://solscan.io/tx/{hash}', addressUrl: 'https://solscan.io/account/{address}' },
+  { id: 'tron', family: 'tron', name: 'Tron', symbol: 'TRX', decimals: 6, coingeckoId: 'tron', rpcUrl: URL.tron, fallbackRpcUrls: FALLBACK.tron, txUrl: 'https://tronscan.org/#/transaction/{hash}', addressUrl: 'https://tronscan.org/#/address/{address}' },
   evm('polygon', 137, 'Polygon', 'POL', 'polygon-ecosystem-token', URL.polygon, 'https://polygonscan.com'),
   evm('bnb', 56, 'BNB Smart Chain', 'BNB', 'binancecoin', URL.bnb, 'https://bscscan.com'),
   evm('avalanche', 43114, 'Avalanche', 'AVAX', 'avalanche-2', URL.avalanche, 'https://snowtrace.io'),
@@ -81,11 +88,11 @@ export const CHAINS: Chain[] = [
   evm('amoy', 80002, 'Polygon Amoy', 'POL', 'polygon-ecosystem-token', URL.amoy, 'https://amoy.polygonscan.com', true),
   evm('bnb-testnet', 97, 'BNB Testnet', 'tBNB', 'binancecoin', URL.bnbTestnet, 'https://testnet.bscscan.com', true),
   evm('fuji', 43113, 'Avalanche Fuji', 'AVAX', 'avalanche-2', URL.fuji, 'https://testnet.snowtrace.io', true),
-  { id: 'bitcoin-testnet', family: 'bitcoin', name: 'Bitcoin Testnet4', symbol: 'tBTC', decimals: 8, coingeckoId: 'bitcoin', rpcUrl: URL.bitcoinTestnet, txUrl: 'https://mempool.space/testnet4/tx/{hash}', addressUrl: 'https://mempool.space/testnet4/address/{address}', testnet: true },
+  { id: 'bitcoin-testnet', family: 'bitcoin', name: 'Bitcoin Testnet4', symbol: 'tBTC', decimals: 8, coingeckoId: 'bitcoin', rpcUrl: URL.bitcoinTestnet, fallbackRpcUrls: FALLBACK['bitcoin-testnet'], txUrl: 'https://mempool.space/testnet4/tx/{hash}', addressUrl: 'https://mempool.space/testnet4/address/{address}', testnet: true },
   // Many faucets still pay out on the older Testnet3; same tb1… address as Testnet4.
-  { id: 'bitcoin-testnet3', family: 'bitcoin', name: 'Bitcoin Testnet3', symbol: 'tBTC', decimals: 8, coingeckoId: 'bitcoin', rpcUrl: URL.bitcoinTestnet3, txUrl: 'https://mempool.space/testnet/tx/{hash}', addressUrl: 'https://mempool.space/testnet/address/{address}', testnet: true },
-  { id: 'solana-devnet', family: 'solana', name: 'Solana Devnet', symbol: 'SOL', decimals: 9, coingeckoId: 'solana', rpcUrl: URL.solanaDevnet, txUrl: 'https://solscan.io/tx/{hash}?cluster=devnet', addressUrl: 'https://solscan.io/account/{address}?cluster=devnet', testnet: true },
-  { id: 'tron-nile', family: 'tron', name: 'Tron Nile', symbol: 'TRX', decimals: 6, coingeckoId: 'tron', rpcUrl: URL.tronNile, txUrl: 'https://nile.tronscan.org/#/transaction/{hash}', addressUrl: 'https://nile.tronscan.org/#/address/{address}', testnet: true },
+  { id: 'bitcoin-testnet3', family: 'bitcoin', name: 'Bitcoin Testnet3', symbol: 'tBTC', decimals: 8, coingeckoId: 'bitcoin', rpcUrl: URL.bitcoinTestnet3, fallbackRpcUrls: FALLBACK['bitcoin-testnet3'], txUrl: 'https://mempool.space/testnet/tx/{hash}', addressUrl: 'https://mempool.space/testnet/address/{address}', testnet: true },
+  { id: 'solana-devnet', family: 'solana', name: 'Solana Devnet', symbol: 'SOL', decimals: 9, coingeckoId: 'solana', rpcUrl: URL.solanaDevnet, fallbackRpcUrls: FALLBACK['solana-devnet'], txUrl: 'https://solscan.io/tx/{hash}?cluster=devnet', addressUrl: 'https://solscan.io/account/{address}?cluster=devnet', testnet: true },
+  { id: 'tron-nile', family: 'tron', name: 'Tron Nile', symbol: 'TRX', decimals: 6, coingeckoId: 'tron', rpcUrl: URL.tronNile, fallbackRpcUrls: FALLBACK['tron-nile'], txUrl: 'https://nile.tronscan.org/#/transaction/{hash}', addressUrl: 'https://nile.tronscan.org/#/address/{address}', testnet: true },
 ];
 
 export const getChain = (id: string) => {

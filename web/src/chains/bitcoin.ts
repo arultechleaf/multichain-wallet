@@ -2,7 +2,9 @@ import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
 import { formatUnits, parseUnits } from 'ethers';
 import type { Chain } from '../constants/chains';
+import { sendOnce } from './broadcast';
 import { getJson, getText, postText } from './http';
+import { withNodes } from './nodes';
 import { BTC_TYPES, BtcAddressType, getBtcType } from './btcType';
 import type { ChainAdapter, ChainTx, FeeChoice } from './types';
 
@@ -53,7 +55,26 @@ interface EsploraTx {
 }
 
 interface Recommended { fastestFee: number; halfHourFee: number; hourFee: number; economyFee: number; minimumFee: number }
-const recommended = (chain: Chain) => getJson<Recommended>(`${chain.rpcUrl}/v1/fees/recommended`);
+/** mempool.space's fee endpoint, or the plain Esplora one (blocks to confirm -> sat/vB) on other nodes. */
+const recommended = (chain: Chain) => withNodes(chain, async (url): Promise<Recommended> => {
+  try {
+    return await getJson<Recommended>(`${url}/v1/fees/recommended`);
+  } catch {
+    const e = await getJson<Record<string, number>>(`${url}/fee-estimates`);
+    const at = (blocks: number) => Math.max(1, Math.ceil(e[blocks] ?? 1));
+    return { fastestFee: at(1), halfHourFee: at(3), hourFee: at(6), economyFee: at(144), minimumFee: 1 };
+  }
+});
+const api = <T>(chain: Chain, path: string) => withNodes(chain, (url) => getJson<T>(`${url}${path}`));
+
+/** Broadcasts a finished transaction through the first node that takes it. */
+const broadcast = (chain: Chain, key: string, sign: () => Promise<btc.Transaction>) => sendOnce({
+  chain,
+  key,
+  sign: async () => { const tx = await sign(); return { raw: tx.hex, hash: tx.id }; },
+  submit: (url, raw) => postText(`${url}/tx`, raw),
+  seen: async (url, hash) => !!(await getJson<{ txid?: string }>(`${url}/tx/${hash}`)).txid,
+});
 
 /** sat/vB for each preset, from mempool.space. */
 async function rates(chain: Chain) {
@@ -77,11 +98,11 @@ async function build(chain: Chain, pub: Uint8Array, to: string, amount: string, 
   const t = getBtcType();
   const pay = payment(pub, chain, t);
   const from = pay.address!;
-  const [utxos, feeRate] = await Promise.all([getJson<Utxo[]>(`${chain.rpcUrl}/address/${from}/utxo`), rateFor(chain, fee)]);
+  const [utxos, feeRate] = await Promise.all([api<Utxo[]>(chain, `/address/${from}/utxo`), rateFor(chain, fee)]);
 
   // Legacy inputs must carry the whole previous transaction.
   const prevTx = t === 'legacy'
-    ? Object.fromEntries(await Promise.all(utxos.map(async (u) => [u.txid, fromHex((await getText(`${chain.rpcUrl}/tx/${u.txid}/hex`)).trim())] as const)))
+    ? Object.fromEntries(await Promise.all(utxos.map(async (u) => [u.txid, fromHex((await withNodes(chain, (url) => getText(`${url}/tx/${u.txid}/hex`))).trim())] as const)))
     : {};
 
   // BIP125: 0xfffffffd marks the tx replaceable (RBF); 0xffffffff is final.
@@ -168,7 +189,7 @@ export const btcOwnAddress = (seed: Uint8Array, chain: Chain) => payment(key(see
  * (deposit + route fee) total exactly `amount` sats, that the rest is change back to us or a
  * zero-value OP_RETURN memo, and that the miner fee is sane.
  */
-export async function btcSignAndSendPsbt(chain: Chain, seed: Uint8Array, psbtHex: string, payTo: string, amount: bigint) {
+export async function btcSignAndSendPsbt(chain: Chain, seed: Uint8Array, psbtHex: string, payTo: string, amount: bigint, idKey?: string) {
   const t = getBtcType();
   if (t === 'legacy') throw new Error('Swaps need a SegWit or Taproot Bitcoin address. Change the Bitcoin address type and try again.');
   const k = key(seed, chain);
@@ -209,7 +230,7 @@ export async function btcSignAndSendPsbt(chain: Chain, seed: Uint8Array, psbtHex
   tx.sign(k.privateKey!);
   tx.finalize();
   checkSignatures(tx, t);
-  return (await postText(`${chain.rpcUrl}/tx`, tx.hex)).trim();
+  return broadcast(chain, idKey ?? tx.id, async () => tx);
 }
 
 export const bitcoinAdapter: ChainAdapter = {
@@ -225,7 +246,7 @@ export const bitcoinAdapter: ChainAdapter = {
   },
 
   async balance(chain, address) {
-    const s = await getJson<{ chain_stats: AddrStats; mempool_stats: AddrStats }>(`${chain.rpcUrl}/address/${address}`);
+    const s = await api<{ chain_stats: AddrStats; mempool_stats: AddrStats }>(chain, `/address/${address}`);
     const sats = s.chain_stats.funded_txo_sum - s.chain_stats.spent_txo_sum + s.mempool_stats.funded_txo_sum - s.mempool_stats.spent_txo_sum;
     return formatUnits(BigInt(sats), 8);
   },
@@ -248,20 +269,22 @@ export const bitcoinAdapter: ChainAdapter = {
   async send(chain, seed, to, amount, fee) {
     const k = key(seed, chain);
     const from = payment(k.publicKey!, chain, getBtcType()).address!;
-    const { tx } = await build(chain, k.publicKey!, to, amount, fee);
     // Signature rules (handled by @scure/btc-signer, checked per type):
     // Legacy P2PKH / SegWit P2SH-P2WPKH / Native P2WPKH: ECDSA secp256k1, DER + 0x01 SIGHASH_ALL
     //   (SegWit v0 digest per BIP143, double SHA-256). Taproot P2TR key path: BIP340 Schnorr,
     //   SIGHASH_DEFAULT, BIP341 tagged digest, exactly 64 bytes (no flag byte, or it's consensus-invalid).
-    tx.sign(k.privateKey!);
-    tx.finalize();
-    checkSignatures(tx, getBtcType());
-    const hash = (await postText(`${chain.rpcUrl}/tx`, tx.hex)).trim();
+    const hash = await broadcast(chain, [chain.id, from, to, parseUnits(amount, 8)].join('|'), async () => {
+      const { tx } = await build(chain, k.publicKey!, to, amount, fee);
+      tx.sign(k.privateKey!);
+      tx.finalize();
+      checkSignatures(tx, getBtcType());
+      return tx;
+    });
     return { hash, from };
   },
 
   async history(chain, address) {
-    const txs = await getJson<EsploraTx[]>(`${chain.rpcUrl}/address/${address}/txs`);
+    const txs = await api<EsploraTx[]>(chain, `/address/${address}/txs`);
     return txs.map((t): ChainTx => {
       const received = t.vout.filter((o) => o.scriptpubkey_address === address).reduce((s, o) => s + o.value, 0);
       const spent = t.vin.filter((i) => i.prevout?.scriptpubkey_address === address).reduce((s, i) => s + (i.prevout?.value ?? 0), 0);

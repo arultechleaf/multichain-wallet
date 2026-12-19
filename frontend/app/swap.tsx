@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getBtcType } from '../src/chains/btcType';
-import { SwapQuote, SwapStatus, executeSwap, getSwapQuote, getSwapStatus, isNative, swapAssets, swapDestinations, swapSupported } from '../src/chains/swap';
+import { SwapQuote, SwapStatus, bridgeRiskText, executeSwap, getSwapQuote, getSwapStatus, isNative, swapAssets, swapDestinations, swapSupported } from '../src/chains/swap';
 import { liquiditySupported } from '../src/chains/liquidity';
 import type { Token } from '../src/chains/tokens';
 import { Body, Button, Header, Screen } from '../src/components';
@@ -370,6 +370,7 @@ export default function SwapScreen() {
           <Line label="NETWORK FEE" value={quote?.gasUsd != null ? `≈ $${quote.gasUsd.toFixed(2)} · PAID IN ${chain.symbol}` : `PAID IN ${chain.symbol}`} />
         </View>
 
+        {quote && crossChain ? <Text style={s.note}>{bridgeRiskText(quote)}</Text> : null}
         {btcLegacy ? <Text style={s.err}>Swaps need a SegWit or Taproot Bitcoin address. Change the Bitcoin address type to swap.</Text> : null}
         {err ? <Text style={s.err}>{err}</Text> : null}
         {!isNative(from) && quote && (chain.family === 'evm' || chain.family === 'tron') ? <Text style={s.note}>{`First swap of ${from.symbol} also needs a one-time approval (a small network fee).`}</Text> : null}

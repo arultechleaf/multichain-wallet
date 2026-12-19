@@ -57,7 +57,7 @@ export function SwapHistory({ limit }: { limit?: number }) {
   const shown = mine.filter(FILTERS[filter].match).slice(0, limit ?? 100);
 
   return (
-    <Card className="p-0">
+    <Card className="p-0!">
       <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-2">
         <h2 className="font-bold">Swap history</h2>
         <div className="flex flex-wrap items-center gap-1">

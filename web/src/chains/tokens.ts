@@ -1,6 +1,7 @@
 import { formatUnits } from 'ethers';
 import type { Chain } from '../constants/chains';
-import { getJson, rpc } from './http';
+import { rpc } from './http';
+import { tronGet, withNodes } from './nodes';
 
 /** A fungible token on one chain (ERC-20 / BEP-20, TRC-20, SPL). */
 export interface Token {
@@ -47,24 +48,11 @@ export const TOKENS: Record<string, Token[]> = {
 export const tokensFor = (chain: Chain) => TOKENS[chain.id] ?? [];
 
 /** First URL that answers, so one rate-limited host doesn't hide balances. */
-async function firstOk<T>(urls: string[], fn: (url: string) => Promise<T>): Promise<T> {
-  let last: unknown;
-  for (const u of urls) {
-    try {
-      return await fn(u);
-    } catch (e) {
-      last = e;
-    }
-  }
-  throw last;
-}
-
 /** ERC-20 balanceOf(owner) via eth_call. */
 async function evmBalances(chain: Chain, owner: string, tokens: Token[]) {
   const data = `0x70a08231${owner.toLowerCase().replace(/^0x/, '').padStart(64, '0')}`;
-  const urls = [chain.rpcUrl, ...(chain.fallbackRpcUrls ?? [])];
   return Promise.all(tokens.map(async (t) => {
-    const hex = await firstOk(urls, (u) => rpc<string>(u, 'eth_call', [{ to: t.contract, data }, 'latest']));
+    const hex = await withNodes(chain, (u) => rpc<string>(u, 'eth_call', [{ to: t.contract, data }, 'latest']));
     return formatUnits(BigInt(hex && hex !== '0x' ? hex : '0x0'), t.decimals);
   }));
 }
@@ -72,17 +60,15 @@ async function evmBalances(chain: Chain, owner: string, tokens: Token[]) {
 /** TRC-20 balances from TronGrid's account endpoint (one request for all tokens). */
 async function tronBalances(chain: Chain, owner: string, tokens: Token[]) {
   const key = process.env.NEXT_PUBLIC_TRONGRID_API_KEY;
-  const res = await getJson<{ data?: { trc20?: Record<string, string>[] }[] }>(`${chain.rpcUrl}/v1/accounts/${owner}`, key ? { 'TRON-PRO-API-KEY': key } : {});
+  const res = await tronGet<{ data?: { trc20?: Record<string, string>[] }[] }>(chain, `/v1/accounts/${owner}`, key);
   const held: Record<string, string> = Object.assign({}, ...(res.data?.[0]?.trc20 ?? []));
   return tokens.map((t) => formatUnits(BigInt(held[t.contract] ?? '0'), t.decimals));
 }
 
 /** SPL balances: sum of the owner's token accounts for each mint. */
 async function solanaBalances(chain: Chain, owner: string, tokens: Token[]) {
-  // Main RPC only: the public backup refuses indexed calls like getTokenAccountsByOwner.
-  const urls = [chain.rpcUrl];
   return Promise.all(tokens.map(async (t) => {
-    const r = await firstOk(urls, (u) => rpc<{ value: { account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }[] }>(
+    const r = await withNodes(chain, (u) => rpc<{ value: { account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }[] }>(
       u, 'getTokenAccountsByOwner', [owner, { mint: t.contract }, { encoding: 'jsonParsed', commitment: 'confirmed' }],
     ));
     const raw = r.value.reduce((sum, a) => sum + BigInt(a.account.data.parsed.info.tokenAmount.amount), 0n);

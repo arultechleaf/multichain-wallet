@@ -4,6 +4,8 @@ import { authService } from '../services/auth.service';
 import { walletService } from '../services/wallet.service';
 import { useAppStore } from '../store';
 import { useWallets } from '../store/wallets';
+import { useContacts } from '../store/contacts';
+import { useNodes } from '../store/nodes';
 import { usePrefs } from '../store/prefs';
 
 /** Saves the wallet, signs in to the backend (if reachable) and opens the app. */
@@ -18,6 +20,7 @@ export function useSession() {
     try {
       if (phrase) await walletService.save(phrase);
       await usePrefs.getState().load(); // applies the saved Bitcoin address type before deriving
+      await Promise.all([useNodes.getState().load(), useContacts.getState().load()]);
       const addresses = await walletService.getAddresses();
       let token: string | null = null;
       try {

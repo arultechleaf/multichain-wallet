@@ -1,7 +1,7 @@
 import { Contract, Interface, formatUnits, parseUnits } from 'ethers';
 import { CHAINS, type Chain } from '../constants/chains';
 import { btcSignAndSendPsbt } from './bitcoin';
-import { evmProvider, evmSigner } from './evm';
+import { evmProvider, evmSendOnce, evmSigner } from './evm';
 import { getJson } from './http';
 import { signAndSendRaw } from './solana';
 import { Token, tokensFor } from './tokens';
@@ -308,6 +308,10 @@ function verifyLifi(q: SwapQuote) {
   if (isNative(q.from) ? value > amount + amount / 100n : value > MAX_TOKEN_SWAP_VALUE) fail('the transaction spends more than the swap needs');
 }
 
+/** Shown before every cross-chain swap. */
+export const bridgeRiskText = (q: SwapQuote) =>
+  `This swap uses the bridge "${q.tool}", an outside service. If it is hacked, paused or runs out of funds, your coins can be delayed or lost, and the swap can't be cancelled after it is sent. You should get at least ${q.toAmountMin} ${q.to.symbol}. Try a small amount first.`;
+
 /** A quote younger than this is signed as-is (no extra round-trip). */
 export const QUOTE_FRESH_MS = 25_000;
 
@@ -319,27 +323,28 @@ export async function executeSwap(seed: Uint8Array, quote: SwapQuote, requote: (
   verifyLifi(q);
   const c = q.fromChain;
   const tx = q.raw.transactionRequest;
+  // Same swap, same id: a retry after a lost reply re-sends the first transaction, not a second swap.
+  const id = ['swap', c.id, q.from.contract, q.toChain.id, q.to.contract, q.amount, q.toAddress].join('|');
 
   switch (c.family) {
     case 'solana':
-      return { hash: await signAndSendRaw(c, seed, tx.data), quote: q };
+      return { hash: await signAndSendRaw(c, seed, tx.data, id), quote: q };
     case 'bitcoin':
       if (!tx.to || !tx.value) throw new Error('Swap route is missing its deposit address');
-      return { hash: await btcSignAndSendPsbt(c, seed, tx.data, tx.to, BigInt(tx.value)), quote: q };
+      return { hash: await btcSignAndSendPsbt(c, seed, tx.data, tx.to, BigInt(tx.value), id), quote: q };
     case 'tron': {
       const t = tx.customData?.tronTransaction;
       if (!t || !tx.to) throw new Error('Swap route did not return a Tron transaction');
       const signed = { ...t, raw_data_hex: tx.data.replace(/^0x/, '') };
-      return { hash: await tronSignAndSendRaw(c, seed, signed, tx.to, BigInt(tx.value ?? 0)), quote: q };
+      return { hash: await tronSignAndSendRaw(c, seed, signed, tx.to, BigInt(tx.value ?? 0), id), quote: q };
     }
     default: {
-      const signer = evmSigner(seed, c).connect(await evmProvider(c));
-      const sent = await signer.sendTransaction({
+      const sent = await evmSendOnce(c, seed, async () => ({
         to: tx.to,
         data: tx.data,
         value: tx.value ? BigInt(tx.value) : 0n,
         gasLimit: tx.gasLimit ? BigInt(tx.gasLimit) : undefined,
-      });
+      }), id);
       return { hash: sent.hash, quote: q };
     }
   }

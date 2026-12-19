@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { webVault } from '../../src/services/web-vault';
 import { Button, Group, Header, Row, Screen, SectionLabel } from '../../src/components';
 import { API_URL } from '../../src/constants/config';
 import { getChain } from '../../src/constants/chains';
@@ -77,7 +78,12 @@ export default function SettingsScreen() {
         />
         <Row label="Allow screenshots" toggle={allowScreenshots} onToggle={(on) => set({ allowScreenshots: on })} />
         <Row label="Recovery phrase" onPress={() => router.push({ pathname: '/wallet', params: { show: 'phrase' } })} />
-        <Row label="Lock wallet" onPress={() => { reset(); router.replace('/(auth)/unlock'); }} last />
+        <Row label="Lock wallet" onPress={() => {
+          reset();
+          // Web: drop the vault key too, so the browser password is needed again.
+          if (Platform.OS === 'web') { webVault.lock(); window.location.reload(); return; }
+          router.replace('/(auth)/unlock');
+        }} last />
       </Group>
 
       <SectionLabel>Preferences</SectionLabel>
@@ -90,6 +96,9 @@ export default function SettingsScreen() {
             ...CURRENCIES.map((c) => ({ text: c === currency ? `${c} ✓` : c, onPress: () => set({ currency: c }) })),
           ])}
         />
+        <Row label="Network nodes" onPress={() => router.push('/nodes')} />
+        <Row label="Address book" onPress={() => router.push('/contacts')} />
+        <Row label="Multisig wallets" onPress={() => router.push('/multisig')} />
         <Row label="Token Market" value="Top 10 tokens" onPress={() => router.push('/market')} />
         <Row
           label="Help and support"

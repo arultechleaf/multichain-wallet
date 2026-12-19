@@ -30,6 +30,8 @@ export interface ChainAdapter {
   estimateFee(chain: Chain, from: string, to: string, amount: string, fee?: FeeChoice): Promise<string>;
   /** Signs on-device and broadcasts; returns the transaction hash. */
   send(chain: Chain, seed: Uint8Array, to: string, amount: string, fee?: FeeChoice): Promise<{ hash: string; from: string }>;
+  /** Runs the payment on a node without signing it. Absent where nodes can't do that (Bitcoin, Tron transfers). */
+  simulate?(chain: Chain, from: string, to: string, amount: string): Promise<{ ran: boolean; problem?: string; warnings: string[] }>;
   /** Slow / avg / fast presets; absent on chains with a fixed fee (Solana, Tron). */
   feeOptions?(chain: Chain): Promise<FeeOption[]>;
   /** Recent transfers, newest first; null when this chain has no history source configured. */

@@ -1,6 +1,9 @@
-import { HDNodeWallet, JsonRpcProvider, formatEther, formatUnits, isAddress, parseEther, parseUnits } from 'ethers';
+import { HDNodeWallet, Interface, JsonRpcProvider, formatEther, formatUnits, isAddress, keccak256, parseEther, parseUnits, toQuantity } from 'ethers';
+import type { TransactionRequest } from 'ethers';
 import type { Chain } from '../constants/chains';
-import { getJson } from './http';
+import { sendOnce } from './broadcast';
+import { getJson, rpc } from './http';
+import { customNode, isNodeFailure, markBad, nodeUrls, withNodes } from './nodes';
 import { API_URL } from '../constants/config';
 import type { ChainAdapter, ChainTx, FeeChoice, FeeSpeed } from './types';
 
@@ -27,29 +30,27 @@ async function probe(url: string, chainId: number) {
   }
 }
 
-/** RPC URLs that recently failed a real call, tried last (url -> time of failure). */
-const badUrls = new Map<string, number>();
-const BAD_TTL = 5 * 60_000;
-const isBad = (url: string) => Date.now() - (badUrls.get(url) ?? 0) < BAD_TTL;
-
 const isNetworkError = (e: any) =>
-  e?.code === 'NETWORK_ERROR' || e?.code === 'TIMEOUT' || /fetch failed|network request failed|SSL|handshake|timeout/i.test(String(e?.message));
+  e?.code === 'NETWORK_ERROR' || e?.code === 'TIMEOUT' || e?.code === 'SERVER_ERROR' || /fetch failed|network request failed|SSL|handshake|timeout/i.test(String(e?.message));
 
-/** First reachable RPC among rpcUrl and its fallbacks; remembered until one fails. */
+/** Changes when the user sets or removes their own node, so the old connection isn't reused. */
+const cacheKey = (chain: Chain) => `${chain.id}|${customNode(chain) ?? ''}`;
+
+/** First reachable node of the chain (order: see nodes.ts); remembered until it fails. */
 export function evmProvider(chain: Chain): Promise<JsonRpcProvider> {
-  let p = providers.get(chain.id);
+  const key = cacheKey(chain);
+  let p = providers.get(key);
   if (!p) {
     p = (async () => {
-      const all = [chain.rpcUrl, ...(chain.fallbackRpcUrls ?? [])];
-      // Healthy URLs first, recently failing ones last.
-      const urls = [...all.filter((u) => !isBad(u)), ...all.filter(isBad)];
+      const urls = nodeUrls(chain);
       for (const url of urls) {
         if (await probe(url, chain.chainId!)) return new JsonRpcProvider(url, chain.chainId, { staticNetwork: true });
+        markBad(url);
       }
       throw new Error(`No ${chain.name} RPC reachable (tried ${urls.length}). Set a custom RPC URL in .env.`);
     })();
-    providers.set(chain.id, p);
-    p.catch(() => providers.delete(chain.id)); // Retry on the next call.
+    providers.set(key, p);
+    p.catch(() => providers.delete(key)); // Retry on the next call.
   }
   return p;
 }
@@ -57,9 +58,10 @@ export function evmProvider(chain: Chain): Promise<JsonRpcProvider> {
 /**
  * Runs fn with the current provider. On a network error (e.g. an SSL handshake failure),
  * marks that RPC as bad and retries on the next one, so one flaky host doesn't fail the call.
+ * Never broadcast inside fn: the retry would sign a second payment. Use evmSendOnce.
  */
 async function withProvider<T>(chain: Chain, fn: (p: JsonRpcProvider) => Promise<T>): Promise<T> {
-  const attempts = 1 + (chain.fallbackRpcUrls?.length ?? 0);
+  const attempts = nodeUrls(chain).length;
   let lastErr: any;
   for (let i = 0; i < attempts; i++) {
     const p = await evmProvider(chain);
@@ -68,8 +70,8 @@ async function withProvider<T>(chain: Chain, fn: (p: JsonRpcProvider) => Promise
     } catch (e: any) {
       if (!isNetworkError(e)) throw e;
       lastErr = e;
-      badUrls.set(p._getConnection().url, Date.now());
-      providers.delete(chain.id);
+      markBad(p._getConnection().url);
+      providers.delete(cacheKey(chain));
     }
   }
   throw lastErr;
@@ -93,6 +95,36 @@ async function feeParams(p: JsonRpcProvider, fee?: FeeChoice): Promise<{ maxFeeP
 
 export const evmSigner =(seed: Uint8Array) => HDNodeWallet.fromSeed(seed).derivePath(EVM_PATH);
 
+/**
+ * Signs a transaction once and broadcasts it with failover. `id` identifies the payment: calling
+ * again with the same id after an unknown outcome re-sends the same signed transaction (same nonce).
+ */
+export async function evmSendOnce(chain: Chain, seed: Uint8Array, build: (p: JsonRpcProvider) => Promise<TransactionRequest>, id: string) {
+  const wallet = evmSigner(seed);
+  const hash = await sendOnce({
+    chain,
+    key: `${chain.id}|${wallet.address}|${id}`,
+    sign: () => withProvider(chain, async (p) => {
+      const signer = wallet.connect(p);
+      const raw = await signer.signTransaction(await signer.populateTransaction(await build(p)));
+      return { raw, hash: keccak256(raw) };
+    }),
+    submit: (url, raw) => rpc(url, 'eth_sendRawTransaction', [raw]),
+    seen: async (url, h) => !!(await rpc<unknown>(url, 'eth_getTransactionByHash', [h])),
+  });
+  return { hash, from: wallet.address };
+}
+
+/** OP Stack chains charge for publishing the transaction on Ethereum, on top of gas. */
+const OP_STACK = ['optimism', 'base'];
+const L1_ORACLE = '0x420000000000000000000000000000000000000F';
+const L1_FEE = new Interface(['function getL1FeeUpperBound(uint256 unsignedTxSize) view returns (uint256)']);
+async function l1Fee(chain: Chain, p: JsonRpcProvider): Promise<bigint> {
+  if (!OP_STACK.includes(chain.id)) return 0n;
+  const out = await p.call({ to: L1_ORACLE, data: L1_FEE.encodeFunctionData('getL1FeeUpperBound', [120]) });
+  return L1_FEE.decodeFunctionResult('getL1FeeUpperBound', out)[0] as bigint;
+}
+
 interface EtherscanTx { hash: string; from: string; to: string; value: string; timeStamp: string; isError: string }
 
 export const evmAdapter: ChainAdapter = {
@@ -106,8 +138,8 @@ export const evmAdapter: ChainAdapter = {
 
   estimateFee(chain, from, to, amount, fee) {
     return withProvider(chain, async (p) => {
-      const [gas, params] = await Promise.all([p.estimateGas({ from, to, value: parseEther(amount) }), feeParams(p, fee)]);
-      return formatEther(gas * (params.maxFeePerGas ?? params.gasPrice ?? 0n));
+      const [gas, params, l1] = await Promise.all([p.estimateGas({ from, to, value: parseEther(amount) }), feeParams(p, fee), l1Fee(chain, p)]);
+      return formatEther(gas * (params.maxFeePerGas ?? params.gasPrice ?? 0n) + l1);
     });
   },
 
@@ -126,10 +158,24 @@ export const evmAdapter: ChainAdapter = {
   },
 
   send(chain, seed, to, amount, fee) {
-    return withProvider(chain, async (p) => {
-      const tx = await evmSigner(seed).connect(p).sendTransaction({ to, value: parseEther(amount), ...(await feeParams(p, fee)) });
-      return { hash: tx.hash, from: tx.from };
-    });
+    const value = parseEther(amount);
+    return evmSendOnce(chain, seed, async (p) => ({ to, value, ...(await feeParams(p, fee)) }), `${to.toLowerCase()}|${value}`);
+  },
+
+  async simulate(chain, from, to, amount) {
+    const warnings: string[] = [];
+    try {
+      const code = await withNodes(chain, (u) => rpc<string>(u, 'eth_getCode', [to, 'latest']));
+      // 0xef0100... is a normal account with EIP-7702 delegation, not a contract.
+      if (code && code !== '0x' && !code.startsWith('0xef0100')) {
+        warnings.push('The recipient is a smart contract. Make sure it accepts direct transfers, or the coins can be stuck.');
+      }
+      await withNodes(chain, (u) => rpc<string>(u, 'eth_call', [{ from, to, value: toQuantity(parseEther(amount)) }, 'latest']));
+      return { ran: true, warnings };
+    } catch (e: any) {
+      if (isNodeFailure(e)) return { ran: false, warnings };
+      return { ran: true, warnings, problem: `This payment would fail: ${e.message}` };
+    }
   },
 
   /**

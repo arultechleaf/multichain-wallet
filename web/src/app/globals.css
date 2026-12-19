@@ -30,6 +30,10 @@ html, body { background: var(--color-surface); color: var(--color-ink); }
 *::-webkit-scrollbar-thumb { background: #b8a6ff; border-radius: 999px; }
 *::-webkit-scrollbar-thumb:hover { background: var(--color-primary); }
 
+/* Scrolls without a visible bar (top menu). Unlayered, so it beats the rule above. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
 /* Always-visible scrollbar for dropdown lists. */
 .pc-scroll { scrollbar-width: thin; scrollbar-color: var(--color-primary) var(--color-tint); scrollbar-gutter: stable; }
 .pc-scroll::-webkit-scrollbar { width: 6px; }

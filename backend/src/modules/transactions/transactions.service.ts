@@ -18,7 +18,9 @@ export class TransactionsService {
 
   async create(userId: string, dto: CreateTransactionDto) {
     const hash = dto.hash.toLowerCase();
-    if (await this.repo.findOne({ where: { chainId: dto.chainId, hash } })) throw new ConflictException('Transaction already recorded');
+    const existing = await this.repo.findOne({ where: { chainId: dto.chainId, hash } });
+    if (existing?.userId === userId) return existing; // a client retry: same answer, no duplicate
+    if (existing) throw new ConflictException('Transaction already recorded');
     return this.repo.save(this.repo.create({ ...dto, hash, from: dto.from.toLowerCase(), to: dto.to.toLowerCase(), userId, status: 'pending' }));
   }
 
