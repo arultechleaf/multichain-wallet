@@ -15,7 +15,7 @@ export interface Dex {
   weth: string;
   /** Swap fee paid to liquidity providers' pools, as a fraction. */
   fee: number;
-  /** Node for the volume chart (eth_getLogs); absent where a week of swaps is too much to read. */
+  /** Node for the volume chart (eth_getLogs over the last week); it must serve logs a week old (publicnode Ethereum refuses those without a token). Absent where a week of swaps is too much to read. */
   logNode?: string;
   /** Coin kept back for gas when depositing (approve + add). */
   gasReserve: number;
@@ -23,7 +23,7 @@ export interface Dex {
 export const DEXES: Record<string, Dex> = {
   'bnb-testnet': { name: 'PancakeSwap V2', ...PANCAKE['bnb-testnet'], fee: 0.002, logNode: 'https://bsc-testnet-rpc.publicnode.com', gasReserve: 0.002 },
   bnb: { name: 'PancakeSwap V2', router: '0x10ED43C718714eb63d5aA57B78B54704E256024E', weth: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c', fee: 0.0025, gasReserve: 0.002 },
-  ethereum: { name: 'Uniswap V2', router: '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D', weth: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', fee: 0.003, logNode: 'https://ethereum-rpc.publicnode.com', gasReserve: 0.01 },
+  ethereum: { name: 'Uniswap V2', router: '0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D', weth: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', fee: 0.003, logNode: 'https://rpc.mevblocker.io', gasReserve: 0.01 },
   polygon: { name: 'QuickSwap V2', router: '0xa5E0829CaCEd8fFDD4De3c43696c57F7D7A678ff', weth: '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270', fee: 0.003, logNode: 'https://polygon-bor-rpc.publicnode.com', gasReserve: 0.2 },
 };
 export const dexFor = (c: Chain) => DEXES[c.id];

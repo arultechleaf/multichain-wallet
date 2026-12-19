@@ -1,5 +1,4 @@
 import type { Chain } from '../constants/chains';
-import { evmProvider } from './evm';
 import { rpc } from './http';
 import { DEXES, type Pool } from './liquidity';
 
@@ -48,11 +47,16 @@ async function read(chain: Chain, pools: Pool[]): Promise<PoolSwap[]> {
   if (!pools.length) return [];
   const logNode = DEXES[chain.id]?.logNode;
   if (!logNode) throw new Error('Volume is not tracked on this network');
-  const provider = await evmProvider(chain);
-  // Block times are steady, so each log's time is interpolated between two known blocks.
-  const head = (await provider.getBlock('latest'))!;
-  const past = (await provider.getBlock(head.number - 1_000_000))!;
-  const msPerBlock = ((head.timestamp - past.timestamp) * 1000) / 1_000_000;
+  // Block times are steady, so each log's time is interpolated between two known blocks. Both come
+  // from the log node: the app's general node can be a backup that has pruned old blocks.
+  const block = async (tag: string) => {
+    const b = await rpc<{ number: string; timestamp: string }>(logNode, 'eth_getBlockByNumber', [tag, false]);
+    return { number: Number(b.number), timestamp: Number(b.timestamp) };
+  };
+  const head = await block('latest');
+  const GAP = 100_000;
+  const past = await block(`0x${Math.max(0, head.number - GAP).toString(16)}`);
+  const msPerBlock = ((head.timestamp - past.timestamp) * 1000) / (head.number - past.number);
   const weekAgo = Math.max(0, head.number - Math.ceil((7 * DAY) / msPerBlock));
   const key = storeKey(chain, pools);
   const old = load(key);
@@ -71,7 +75,7 @@ async function read(chain: Chain, pools: Pool[]): Promise<PoolSwap[]> {
         .catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(() => rpc<Log[]>(logNode, 'eth_getLogs', params)))));
     }
   };
-  await Promise.all(Array.from({ length: 6 }, worker));
+  await Promise.all(Array.from({ length: 10 }, worker));
 
   const fresh = logs.map((l): PoolSwap => {
     const word = (i: number) => BigInt(`0x${l.data.slice(2 + i * 64, 66 + i * 64)}`); // in0, in1, out0, out1
