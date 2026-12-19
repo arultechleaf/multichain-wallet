@@ -73,7 +73,7 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
       if (saved) setStats((cur) => cur ?? { swaps: saved, now: Date.now() });
       weekSwaps(chain, list.map((e) => e.pool))
         .then((swaps) => { if (live) { setStats({ swaps, now: Date.now() }); setStatsError(false); } })
-        .catch(() => { if (live) setStatsError(true); });
+        .catch((e) => { console.warn('pool volume:', e?.message ?? e); if (live) setStatsError(true); });
     })().catch((e) => { if (live) setError(e?.shortMessage ?? e?.message ?? 'Could not load the pools'); });
     return () => { live = false; };
   }, [chain, owner, open]);
