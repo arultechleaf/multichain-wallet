@@ -102,11 +102,11 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold">Liquidity</h1>
           <p className="text-sm text-muted">{chain.name} · PancakeSwap V2 · test coins, no real value</p>
         </div>
-        <Button onClick={() => setOpen(liquidityTokens(chain)[0])}>Add liquidity <Plus className="h-4 w-4" /></Button>
+        <Button className="shrink-0 whitespace-nowrap" onClick={() => setOpen(liquidityTokens(chain)[0])}><Plus className="h-4 w-4" /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add liquidity</span></Button>
       </div>
 
       <PoolOverview swaps={stats?.swaps ?? null} now={at} tvl={rows.reduce((s, r) => s + r.tvl, 0)} symbol={chain.symbol} error={statsError} />
@@ -114,15 +114,44 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented value={tab} options={['All pools', 'My positions']} onChange={setTab} />
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search pools" aria-label="Search pools"
-          className="w-44 rounded-xl border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary" />
+          className="w-full rounded-xl sm:w-44 border border-line bg-white px-3 py-1.5 text-sm outline-none focus:border-primary" />
       </div>
 
       <ErrorText>{error}</ErrorText>
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-x-auto p-0!">
         {!entries ? (!error && <div className="flex justify-center p-10"><Spinner /></div>) : !shown.length ? (
           <p className="p-6 text-sm text-muted">{query ? 'No pool matches your search.' : 'You have no liquidity yet. Pick a pool in All pools to add some.'}</p>
-        ) : (
-          <table className="num w-full min-w-[720px] text-right text-sm">
+        ) : (<>
+          {/* Phones: one card per pool with every number visible */}
+          <div className="divide-y divide-line sm:hidden">
+            {shown.map((r) => (
+              <button key={r.pool.pair} onClick={() => setOpen(r.token)} className="block w-full p-4 text-left hover:bg-surface">
+                <div className="flex items-center gap-3">
+                  <span className="flex shrink-0 -space-x-2"><TokenIcon symbol={chain.symbol} size={28} /><TokenIcon symbol={r.token.symbol} size={28} /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold">{chain.symbol}-{r.token.symbol}</div>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="rounded bg-primary px-1.5 font-semibold text-white">V2</span>
+                      <span className="rounded bg-tint px-1.5 font-semibold text-primary">{POOL_FEE * 100}%</span>
+                      <span className="truncate font-mono text-muted">{shortAddress(r.pool.pair)}</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="num text-sm font-semibold text-success">{r.apr === null ? '--' : `${r.apr.toFixed(2)}%`}</div>
+                    <div className="text-[11px] text-muted">APR</div>
+                  </div>
+                </div>
+                {r.pool.lp > 0n && <p className="mt-1 text-[11px] text-success">Yours: {compact(coin(r.pool.myNative))} {chain.symbol} + {compact(Number(formatUnits(r.pool.myToken, r.token.decimals)))} {r.token.symbol}</p>}
+                <div className="num mt-3 grid grid-cols-3 gap-2 rounded-xl bg-surface p-2.5 text-xs">
+                  {COLUMNS.filter(([id]) => id !== 'apr').map(([id, label]) => {
+                    const v = r[id];
+                    return <div key={id}><div className="text-[10px] text-muted">{label}</div><div className="font-semibold">{v === null ? '--' : compact(v)}</div></div>;
+                  })}
+                </div>
+              </button>
+            ))}
+          </div>
+          <table className="num hidden w-full min-w-[720px] text-right text-sm sm:table">
             <thead className="border-b border-line text-xs text-muted">
               <tr>
                 <th className="px-4 py-3 text-left font-semibold">Name</th>
@@ -158,7 +187,7 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
               ))}
             </tbody>
           </table>
-        )}
+        </>)}
       </Card>
       <p className="text-xs text-muted">Amounts are in {chain.symbol}, read from the chain. APR is an estimate from the last 7 days of swap fees; it changes and is not guaranteed.</p>
     </div>
