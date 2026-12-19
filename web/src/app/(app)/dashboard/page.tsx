@@ -66,10 +66,10 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Balance */}
-        <Card className="bg-gradient-to-br from-primary to-[#8b6dff] text-white lg:col-span-3 border-0">
-          <div className="flex items-center justify-between text-sm text-white/80">
-            <span>{walletName} · {chain.name}</span>
-            <div className="flex items-center gap-1">
+        <Card className="min-w-0 bg-gradient-to-br from-primary to-[#8b6dff] text-white lg:col-span-3 border-0">
+          <div className="flex items-center justify-between gap-2 text-sm text-white/80">
+            <span className="min-w-0 truncate">{walletName} · {chain.name}</span>
+            <div className="flex shrink-0 items-center gap-1">
               <div className="mr-1 flex rounded-full bg-white/15 p-0.5">
                 {CURRENCIES.map((c) => (
                   <button key={c} onClick={() => setPref({ currency: c })}
@@ -88,7 +88,7 @@ export default function Dashboard() {
             {tokensTotal > 0 && !hideBalance && ` + ${money(tokensTotal)} in tokens`}
           </div>
           <div className="mt-4 flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-sm">
-            <span className="flex-1 truncate font-mono">{address}</span>
+            <span className="min-w-0 flex-1 truncate font-mono">{address}</span>
             {address && <CopyButton text={address} className="text-white hover:bg-white/10 hover:text-white" />}
           </div>
           <div className="mt-5 grid grid-cols-3 gap-2">

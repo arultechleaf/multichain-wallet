@@ -43,8 +43,13 @@ const FAB = 56; // button size, px
 const FAB_KEY = 'pc.aiFabPos';
 const clampPos = (p: { x: number; y: number }) => ({
   x: Math.min(Math.max(p.x, 8), window.innerWidth - FAB - 8),
-  y: Math.min(Math.max(p.y, 8), window.innerHeight - FAB - 8),
+  // Keep clear of the header (logo, network, menu) at the top.
+  y: Math.min(Math.max(p.y, 140), window.innerHeight - FAB - 16),
 });
+/** Saved as a share of the screen, so the button keeps its place when the window or phone resizes. */
+const toFrac = (p: { x: number; y: number }) => ({ fx: p.x / window.innerWidth, fy: p.y / window.innerHeight });
+const fromFrac = (f: { fx: number; fy: number }) => ({ x: f.fx * window.innerWidth, y: f.fy * window.innerHeight });
+const bottomRight = () => ({ x: window.innerWidth - FAB - 16, y: window.innerHeight - FAB - 24 });
 
 /** Floating AI button: drag it anywhere (position is remembered), tap to open the chat. */
 export function AiFab() {
@@ -56,10 +61,16 @@ export function AiFab() {
 
   // Saved position, or bottom-right; kept on screen when the window resizes.
   useEffect(() => {
-    let p = { x: window.innerWidth - FAB - 20, y: window.innerHeight - FAB - 24 };
-    try { const s = localStorage.getItem(FAB_KEY); if (s) p = JSON.parse(s); } catch {}
-    setPos(clampPos(p));
-    const onResize = () => setPos((q) => (q ? clampPos(q) : q));
+    // Saved spot as screen fractions; older pixel positions or none -> bottom-right.
+    const saved = () => {
+      try {
+        const s = JSON.parse(localStorage.getItem(FAB_KEY) ?? 'null');
+        if (s && typeof s.fx === 'number' && typeof s.fy === 'number') return fromFrac(s);
+      } catch {}
+      return bottomRight();
+    };
+    setPos(clampPos(saved()));
+    const onResize = () => setPos(clampPos(saved()));
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -83,7 +94,7 @@ export function AiFab() {
     setDragging(false);
     if (!d) return;
     if (!d.moved) return setOpen(true); // a tap, not a drag
-    setPos((p) => { if (p) try { localStorage.setItem(FAB_KEY, JSON.stringify(p)); } catch {} return p; });
+    setPos((p) => { if (p) try { localStorage.setItem(FAB_KEY, JSON.stringify(toFrac(p))); } catch {} return p; });
   };
 
   if (!token || !pos) return null;

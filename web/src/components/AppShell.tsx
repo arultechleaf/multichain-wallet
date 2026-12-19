@@ -20,7 +20,7 @@ const NAV = [
   { href: '/dashboard', label: 'Wallet', icon: WalletMinimal },
   { href: '/swap', label: 'Swap', icon: Repeat2 },
   { href: '/swap/liquidity', label: 'Liquidity', icon: Droplets },
-  { href: '/market', label: 'Token Market', icon: ChartCandlestick },
+  { href: '/market', label: 'Token Market', mobileLabel: 'Market', icon: ChartCandlestick },
   { href: '/live-data', label: 'Mainnet Live Data', mobileLabel: 'Live Data', icon: RadioTower },
   { href: '/activity', label: 'Activity', icon: ClockArrowUp },
   { href: '/proofs', label: 'Proofs', icon: ShieldCheck },

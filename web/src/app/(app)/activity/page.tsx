@@ -32,7 +32,7 @@ export default function Activity() {
       <Segmented value={tab === 'transfers' ? 'Transfers' : tab === 'tokens' ? 'Tokens' : 'Swaps'} options={['Transfers', 'Tokens', 'Swaps']} onChange={(v) => setTab(v === 'Swaps' ? 'swaps' : v === 'Tokens' ? 'tokens' : 'transfers')} />
       {tab === 'swaps' ? <SwapHistory /> : tab === 'tokens' ? <TokenTransfers chain={chain} address={address} /> : <>
       {error && <p className="text-sm text-danger">{error}</p>}
-      <Card className="p-0">
+      <Card className="p-0!">
         {loading && !items.length ? <div className="flex justify-center p-10"><Spinner /></div> : !items.length ? (
           <p className="p-6 text-sm text-muted">No transactions on {chain.name} yet.</p>
         ) : (

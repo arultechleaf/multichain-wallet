@@ -55,7 +55,7 @@ export function TokenTransfers({ chain, address }: { chain: Chain; address: stri
         <button onClick={() => void load()} title="Refresh" className="rounded-lg p-1.5 text-muted hover:bg-surface"><RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} /></button>
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
-      <Card className="p-0">
+      <Card className="p-0!">
         {loading && !items.length ? <div className="flex justify-center p-10"><Spinner /></div> : !items.length ? (
           <p className="p-6 text-sm text-muted">No token transfers on {chain.name}{chain.id === 'bnb-testnet' ? ' in the last few hours' : ''}.</p>
         ) : (

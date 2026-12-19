@@ -89,7 +89,7 @@ export default function Proofs() {
           {verified && <p className="text-sm">{verified}</p>}
         </Card>
       </div>
-      <Card className="p-0">
+      <Card className="p-0!">
         <h2 className="px-5 pt-4 font-bold">Your proofs</h2>
         {list.loading ? <div className="p-6"><Spinner /></div> : !list.data?.length ? <p className="p-5 text-sm text-muted">No proofs yet.</p> : (
           <div className="divide-y divide-line">
