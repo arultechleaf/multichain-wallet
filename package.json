@@ -1,0 +1,11 @@
+{
+  "name": "multichain-wallet",
+  "private": true,
+  "description": "Lets hosts that start at the repo root (Render defaults: `yarn` then `yarn start`) build and run the NestJS backend in backend/.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "postinstall": "cd backend && npm ci --include=dev && npm run build",
+    "build": "cd backend && npm run build",
+    "start": "cd backend && npm run start:prod"
+  }
+}
