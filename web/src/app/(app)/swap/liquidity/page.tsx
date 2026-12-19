@@ -2,8 +2,8 @@
 import { ArrowLeft, ExternalLink, Plus } from 'lucide-react';
 import { formatUnits } from 'ethers';
 import { useCallback, useEffect, useState } from 'react';
-import { type Pool, addLiquidity, getPool, getPools, liquiditySupported, liquidityTokens, matchAmount, removeLiquidity } from '../../../../chains/liquidity';
-import { DAY, POOL_FEE, type PoolSwap, savedSwaps, volumeSince, weekSwaps } from '../../../../chains/poolStats';
+import { DEXES, type Pool, addLiquidity, dexFor, getPool, getPools, liquiditySupported, liquidityTokens, matchAmount, removeLiquidity } from '../../../../chains/liquidity';
+import { DAY, type PoolSwap, savedSwaps, volumeSince, weekSwaps } from '../../../../chains/poolStats';
 import type { Token } from '../../../../chains/tokens';
 import { confirmWithPassword } from '../../../../components/PasswordPrompt';
 import { PoolOverview, compact } from '../../../../components/PoolOverview';
@@ -17,7 +17,6 @@ import { formatAmount, shortAddress } from '../../../../utils/format';
 import { isValidAmount } from '../../../../utils/validation';
 
 /** Coin kept back for network fees. */
-const GAS_RESERVE = 0.002;
 
 export default function LiquidityPage() {
   const chain = getChain(useAppStore((s) => s.chainId));
@@ -29,8 +28,13 @@ export default function LiquidityPage() {
       <div className="mx-auto max-w-lg space-y-3">
         <h1 className="text-2xl font-bold">Liquidity</h1>
         <Card className="space-y-3 text-center">
-          <p className="text-sm text-muted">Liquidity is available on BNB Testnet only.</p>
-          <Button onClick={() => setChain('bnb-testnet')}>Switch to BNB Testnet</Button>
+          <p className="text-sm text-muted">Liquidity is not available on {chain.name}. Pick a network:</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {Object.keys(DEXES).map((id) => (
+              <Button key={id} variant={id === 'bnb-testnet' ? 'primary' : 'secondary'} onClick={() => setChain(id)}>{getChain(id).name}</Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted">BNB Testnet uses free test coins. The others use real money.</p>
         </Card>
       </div>
     );
@@ -91,8 +95,8 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
     const own = stats?.swaps.filter((s) => s.pair === pool.pair.toLowerCase());
     const vol1 = own ? volumeSince(own, at - DAY) : null;
     const vol7 = own ? volumeSince(own, at - 7 * DAY) : null;
-    const fee = (v: number | null) => (v === null ? null : v * POOL_FEE);
-    return { token, pool, tvl, vol1, vol7, fee1: fee(vol1), fee7: fee(vol7), apr: vol7 === null ? null : ((vol7 * POOL_FEE * (365 / 7)) / tvl) * 100 };
+    const fee = (v: number | null) => (v === null ? null : v * dexFor(chain).fee);
+    return { token, pool, tvl, vol1, vol7, fee1: fee(vol1), fee7: fee(vol7), apr: vol7 === null ? null : ((vol7 * dexFor(chain).fee * (365 / 7)) / tvl) * 100 };
   });
   const shown = rows
     .filter((r) => tab === 'All pools' || r.pool.lp > 0n)
@@ -104,12 +108,12 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold">Liquidity</h1>
-          <p className="text-sm text-muted">{chain.name} · PancakeSwap V2 · test coins, no real value</p>
+          <p className="text-sm text-muted">{chain.name} · {dexFor(chain).name} · {chain.testnet ? 'test coins, no real value' : <span className="font-semibold text-warning">real money</span>}</p>
         </div>
         <Button className="shrink-0 whitespace-nowrap" onClick={() => setOpen(liquidityTokens(chain)[0])}><Plus className="h-4 w-4" /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add liquidity</span></Button>
       </div>
 
-      <PoolOverview swaps={stats?.swaps ?? null} now={at} tvl={rows.reduce((s, r) => s + r.tvl, 0)} symbol={chain.symbol} error={statsError} />
+      <PoolOverview swaps={stats?.swaps ?? null} now={at} tvl={rows.reduce((s, r) => s + r.tvl, 0)} symbol={chain.symbol} error={statsError} fee={dexFor(chain).fee} tracked={!!dexFor(chain).logNode} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented value={tab} options={['All pools', 'My positions']} onChange={setTab} />
@@ -132,7 +136,7 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
                     <div className="font-semibold">{chain.symbol}-{r.token.symbol}</div>
                     <div className="flex items-center gap-1.5 text-[11px]">
                       <span className="rounded bg-primary px-1.5 font-semibold text-white">V2</span>
-                      <span className="rounded bg-tint px-1.5 font-semibold text-primary">{POOL_FEE * 100}%</span>
+                      <span className="rounded bg-tint px-1.5 font-semibold text-primary">{dexFor(chain).fee * 100}%</span>
                       <span className="truncate font-mono text-muted">{shortAddress(r.pool.pair)}</span>
                     </div>
                   </div>
@@ -172,7 +176,7 @@ function Pools({ chain, owner }: { chain: Chain; owner: string }) {
                         <button className="font-semibold">{chain.symbol}-{r.token.symbol}</button>
                         <div className="flex items-center gap-1.5 text-[11px]">
                           <span className="rounded bg-primary px-1.5 font-semibold text-white">V2</span>
-                          <span className="rounded bg-tint px-1.5 font-semibold text-primary">{POOL_FEE * 100}%</span>
+                          <span className="rounded bg-tint px-1.5 font-semibold text-primary">{dexFor(chain).fee * 100}%</span>
                           <span className="font-mono text-muted">{shortAddress(r.pool.pair)}</span>
                         </div>
                         {r.pool.lp > 0n && <p className="mt-0.5 text-[11px] text-success">Yours: {compact(coin(r.pool.myNative))} {chain.symbol} + {compact(Number(formatUnits(r.pool.myToken, r.token.decimals)))} {r.token.symbol}</p>}
@@ -233,7 +237,8 @@ function Manage({ chain, owner, initial }: { chain: Chain; owner: string; initia
 
   const show = (v: bigint, decimals = 18) => formatAmount(formatUnits(v, decimals), 6);
   const valid = isValidAmount(native, 18) && isValidAmount(amount, token.decimals);
-  const lowNative = valid && balance !== null && Number(native) + GAS_RESERVE > Number(balance);
+  const gasReserve = dexFor(chain).gasReserve;
+  const lowNative = valid && balance !== null && Number(native) + gasReserve > Number(balance);
   const lowToken = valid && !!pool && Number(amount) > Number(formatUnits(pool.tokenBalance, token.decimals));
   const busy = status !== null;
   const hasShare = !!pool && pool.lp > 0n;
@@ -259,7 +264,10 @@ function Manage({ chain, owner, initial }: { chain: Chain; owner: string; initia
     }
   };
 
-  const add = () => run(
+  const add = () => (!chain.testnet && !window.confirm(
+    `${chain.name} mainnet: this deposits real ${chain.symbol} and ${token.symbol}.\n\nIf the price moves, you can get back less value than you put in (impermanent loss). Continue?`))
+    ? undefined
+    : run(
     `Add ${formatAmount(native)} ${chain.symbol} + ${formatAmount(amount)} ${token.symbol} to the pool`, 'Liquidity added',
     (seed) => addLiquidity(seed, chain, token, native, amount));
   const remove = () => run(
@@ -295,7 +303,7 @@ function Manage({ chain, owner, initial }: { chain: Chain; owner: string; initia
               <AmountCard symbol={token.symbol} value={amount} disabled={busy} balance={show(pool.tokenBalance, token.decimals)} onChange={(v) => edit('token', v)} />
               <p className="text-xs text-muted">Both sides are needed, at the pool&apos;s current ratio. Up to 1% price change is accepted; anything unused is returned.</p>
               <Button className="w-full py-3.5 text-base" loading={busy} disabled={!valid || lowNative || lowToken} onClick={add}>
-                {status ?? (!valid ? 'Enter an amount' : lowNative ? `Not enough ${chain.symbol} (keep ${GAS_RESERVE} for fees)` : lowToken ? `Not enough ${token.symbol}: swap for some first` : 'Add liquidity')}
+                {status ?? (!valid ? 'Enter an amount' : lowNative ? `Not enough ${chain.symbol} (keep ${gasReserve} for fees)` : lowToken ? `Not enough ${token.symbol}: swap for some first` : 'Add liquidity')}
               </Button>
             </>
           ) : (
