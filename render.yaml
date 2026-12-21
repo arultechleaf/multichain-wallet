@@ -47,6 +47,13 @@ services:
         sync: false
       - key: CHAINSTACK_API_KEY
         sync: false
+      # Buy crypto (Transak partner account). staging = test payments; production = real money.
+      - key: TRANSAK_ENV
+        value: staging
+      - key: TRANSAK_API_KEY
+        sync: false
+      - key: TRANSAK_API_SECRET
+        sync: false
 
 databases:
   - name: proofchain-db

@@ -16,6 +16,7 @@ import { BlockchainService } from './blockchain/blockchain.service';
 import { PricesModule } from './modules/prices/prices.module';
 import { HistoryModule } from './modules/history/history.module';
 import { AiModule } from './modules/ai/ai.module';
+import { BuyModule } from './modules/buy/buy.module';
 
 @Controller()
 class AppController {
@@ -71,6 +72,7 @@ class AuthCoreModule {}
     PricesModule,
     HistoryModule,
     AiModule,
+    BuyModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
