@@ -1,6 +1,7 @@
 'use client';
 import { CreditCard, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
+import { ChainIcon, TokenIcon } from '../../../components/TokenIcon';
 import { Button, Card, ErrorText, Segmented, cx } from '../../../components/ui';
 import { CHAINS, getChain } from '../../../constants/chains';
 import { api } from '../../../services/api';
@@ -70,8 +71,30 @@ export default function BuyPage() {
       <h1 className="text-2xl font-bold">Buy crypto</h1>
       <Card className="space-y-4">
         <div>
-          <p className="mb-2 text-xs font-semibold text-muted">COIN · {chain.name.toUpperCase()}</p>
-          <Segmented value={picked} options={assets} onChange={setAsset} />
+          <p className="mb-2 text-xs font-semibold text-muted">NETWORK</p>
+          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {BUYABLE.map((id) => {
+              const c = getChain(id);
+              return (
+                <button key={id} onClick={() => setChain(id)}
+                  className={cx('flex shrink-0 items-center gap-1.5 rounded-full border py-1 pl-1 pr-3 text-sm font-semibold', id === chainId ? 'border-primary bg-tint text-primary' : 'border-line')}>
+                  <ChainIcon chain={c} size={22} /> {c.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-semibold text-muted">COIN</p>
+          <div className="grid grid-cols-3 gap-2">
+            {assets.map((a) => (
+              <button key={a} onClick={() => setAsset(a)}
+                className={cx('flex flex-col items-center gap-1.5 rounded-2xl border p-3 text-sm font-semibold transition', a === picked ? 'border-primary bg-tint text-primary' : 'border-line hover:border-primary')}>
+                {a === chain.symbol ? <ChainIcon chain={chain} size={32} /> : <TokenIcon symbol={a} size={32} />}
+                {a}
+              </button>
+            ))}
+          </div>
         </div>
         <div>
           <p className="mb-2 text-xs font-semibold text-muted">PAY WITH</p>
@@ -95,7 +118,7 @@ export default function BuyPage() {
           <p className="break-all font-mono">{address}</p>
         </div>
         <ErrorText>{error}</ErrorText>
-        <Button className="w-full" loading={busy} onClick={start}><CreditCard className="h-4 w-4" /> Continue to payment</Button>
+        <Button className="w-full" loading={busy} onClick={start}><CreditCard className="h-4 w-4" /> Buy {picked}{Number(amount) > 0 ? ` with ${Number(amount).toLocaleString()} ${fiat}` : ''}</Button>
         <p className="flex items-start gap-2 text-xs text-muted">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
           Payment, identity check (KYC) and fees are handled by Transak, a licensed provider. The coins are sent straight to the address above; this app never holds your money.
