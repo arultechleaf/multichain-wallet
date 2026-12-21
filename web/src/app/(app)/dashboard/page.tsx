@@ -1,5 +1,5 @@
 'use client';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Eye, EyeOff, RefreshCw } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CreditCard, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { Token } from '../../../chains/tokens';
@@ -91,11 +91,12 @@ export default function Dashboard() {
             <span className="min-w-0 flex-1 truncate font-mono">{address}</span>
             {address && <CopyButton text={address} className="text-white hover:bg-white/10 hover:text-white" />}
           </div>
-          <div className="mt-5 grid grid-cols-3 gap-2">
+          <div className="mt-5 grid grid-cols-4 gap-2">
             {[
               { href: '/send', label: 'Send', icon: ArrowUpRight },
               { href: '/receive', label: 'Receive', icon: ArrowDownLeft },
               { href: '/swap', label: 'Swap', icon: ArrowLeftRight },
+              { href: '/buy', label: 'Buy', icon: CreditCard },
             ].map(({ href, label, icon: Icon }) => (
               <Link key={href} href={href} className="flex flex-col items-center gap-1 rounded-xl bg-white py-3 text-sm font-semibold text-primary hover:bg-tint">
                 <Icon className="h-5 w-5" /> {label}

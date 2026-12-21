@@ -53,3 +53,15 @@ In the browser the wallet is encrypted with a password the user sets on first vi
 from PBKDF2-SHA256 with 600k rounds, WebCrypto) and kept in localStorage. Reloading the tab locks it.
 The password cannot be recovered; the recovery phrase restores the wallet. A browser wallet is less
 safe than the phone app (extensions and XSS can reach the page), so keep large amounts on the phone.
+
+## 4. Buy crypto (Transak)
+
+1. Create a partner account at https://dashboard.transak.com and copy the **API key** and **API secret**
+   (staging keys first: payments there are simulated).
+2. Render → Environment: `TRANSAK_ENV=staging`, `TRANSAK_API_KEY`, `TRANSAK_API_SECRET`.
+3. In the Transak dashboard, allow the domain `multichain-wallet-eight.vercel.app`, and whitelist Render's outbound IPs
+   if Transak asks for partner IPs (Render → service → Connect → Outbound).
+4. Test a purchase on staging, then switch to production keys and `TRANSAK_ENV=production` after Transak approves the account.
+
+The backend calls `POST /api/buy/session`, which returns a one-time checkout link (valid 5 minutes) for the
+signed-in user's wallet address. The secret never reaches the browser.
