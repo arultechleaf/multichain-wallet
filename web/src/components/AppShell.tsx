@@ -1,5 +1,5 @@
 'use client';
-import { ChartCandlestick, ClockArrowUp, Droplets, RadioTower, Repeat2, ShieldCheck, SlidersHorizontal, WalletMinimal } from 'lucide-react';
+import { ChartCandlestick, ClockArrowUp, Droplets, RadioTower, ShieldCheck, SlidersHorizontal, WalletMinimal } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect } from 'react';
@@ -17,7 +17,6 @@ import { cx } from './ui';
 
 const NAV = [
   { href: '/dashboard', label: 'Wallet', icon: WalletMinimal },
-  { href: '/swap', label: 'Swap', icon: Repeat2 },
   { href: '/swap/liquidity', label: 'Liquidity', icon: Droplets },
   { href: '/market', label: 'Token Market', mobileLabel: 'Market', icon: ChartCandlestick },
   { href: '/live-data', label: 'Mainnet Live Data', mobileLabel: 'Live Data', icon: RadioTower },
@@ -74,7 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <ChainPicker value={chainId} onChange={setChain} />
             <WalletMenu name={name} />
           </div>
-          <nav className="grid grid-cols-8 border-t border-line">
+          <nav className="grid grid-cols-7 border-t border-line">
             {NAV.map(({ href, label, mobileLabel, icon: Icon }) => (
               <Link key={href} href={href} title={label}
                 className={cx('flex flex-col items-center gap-0.5 py-1.5 text-[10px] font-semibold', active(href) ? 'text-primary' : 'text-muted')}>
