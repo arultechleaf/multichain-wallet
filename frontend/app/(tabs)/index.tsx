@@ -200,6 +200,10 @@ export default function HomeScreen() {
             <Feather name="repeat" size={16} color={colors.text} />
             <Text style={s.actionText}>Swap</Text>
           </Pressable>
+          <Pressable style={[s.action, s.receiveBtn]} onPress={() => router.push('/buy')}>
+            <Feather name="credit-card" size={16} color={colors.text} />
+            <Text style={s.actionText}>Buy</Text>
+          </Pressable>
         </View>
         {liquiditySupported(chain) && (
           <View style={s.actions}>
