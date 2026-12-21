@@ -31,6 +31,28 @@ export async function openSession() {
   s.setUnlocked(true);
 }
 
+/**
+ * After a page refresh: reopens the wallet without the password if this tab unlocked it and was
+ * active in the last 5 minutes. One attempt at a time; false means the password is needed.
+ */
+let resuming: Promise<boolean> | null = null;
+export function resumeSession(): Promise<boolean> {
+  if (useAppStore.getState().unlocked) return Promise.resolve(true);
+  resuming ??= (async () => {
+    try {
+      if (!(await vault.resume())) return false;
+      await openSession();
+      return true;
+    } catch {
+      vault.lock();
+      return false;
+    } finally {
+      resuming = null;
+    }
+  })();
+  return resuming;
+}
+
 export function lockWallet() {
   vault.lock();
   useAppStore.getState().reset();

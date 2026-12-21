@@ -69,6 +69,57 @@ const fmtWait = (s: number) => (s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`)
 let phrases: Record<string, string> | null = null;
 let password: string | null = null;
 
+/**
+ * Unlocked session that survives a page refresh, but not closing the tab or 5 minutes idle.
+ * The phrases are encrypted with a random AES key that is created non-extractable (script can use it
+ * but never read it) and kept in IndexedDB; the ciphertext and the last-activity time live in
+ * sessionStorage, which the browser clears when the tab closes. Lock deletes both.
+ */
+export const IDLE_LOCK_MS = 5 * 60_000;
+const SESSION = 'pc.session';
+const ACTIVE_AT = 'pc.activeAt';
+const DB = 'pc-session';
+
+function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('keys');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('keys', mode);
+      const req = run(tx.objectStore('keys'));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => open.result.close();
+    };
+  });
+}
+
+async function saveSession() {
+  if (!phrases || !password) return;
+  try {
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ phrases, password })));
+    await idb('readwrite', (s) => s.put(key, 'k'));
+    sessionStorage.setItem(SESSION, JSON.stringify({ iv: b64(iv), data: b64(new Uint8Array(ct)) }));
+    touchSession();
+  } catch { /* private mode or storage blocked: refresh will ask for the password */ }
+}
+
+function clearSession() {
+  try {
+    sessionStorage.removeItem(SESSION);
+    sessionStorage.removeItem(ACTIVE_AT);
+    void idb('readwrite', (s) => s.delete('k')).catch(() => {});
+  } catch { /* nothing stored */ }
+}
+
+/** Records activity, so the 5-minute idle lock also counts across refreshes. */
+export function touchSession() {
+  try { sessionStorage.setItem(ACTIVE_AT, String(Date.now())); } catch { /* ignore */ }
+}
+
 export const vault = {
   exists: () => !!read(),
   isUnlocked: () => phrases !== null,
@@ -101,6 +152,7 @@ export const vault = {
     }
     localStorage.removeItem(FAILS_KEY);
     password = pw;
+    await saveSession();
   },
 
   /** Re-checks the password (used before every send / swap). */
@@ -118,6 +170,30 @@ export const vault = {
   lock() {
     phrases = null;
     password = null;
+    clearSession();
+  },
+
+  /** After a refresh: restores the unlocked session if this tab has one and it was active < 5 min ago. */
+  async resume(): Promise<boolean> {
+    if (phrases) return true;
+    try {
+      const raw = sessionStorage.getItem(SESSION);
+      const at = Number(sessionStorage.getItem(ACTIVE_AT));
+      if (!raw || !read()) return false;
+      if (!at || Date.now() - at > IDLE_LOCK_MS) { clearSession(); return false; }
+      const key = await idb<CryptoKey | undefined>('readonly', (s) => s.get('k'));
+      if (!key) { clearSession(); return false; }
+      const { iv, data } = JSON.parse(raw);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(data) as BufferSource);
+      const s = JSON.parse(new TextDecoder().decode(pt));
+      phrases = s.phrases;
+      password = s.password;
+      touchSession();
+      return true;
+    } catch {
+      clearSession();
+      return false;
+    }
   },
 
   /** Adds a wallet. First call creates the vault with `pw`; later calls need the vault unlocked. */
@@ -128,11 +204,13 @@ export const vault = {
       phrases = { [meta.id]: phrase };
       password = pw;
       write({ v: 1, wallets: [meta], active: meta.id, ...(await encrypt(pw, phrases)) });
+      await saveSession();
       return;
     }
     if (!phrases || !password) throw new Error('Unlock first');
     phrases = { ...phrases, [meta.id]: phrase };
     write({ ...s, wallets: [...s.wallets, meta], active: meta.id, ...(await encrypt(password, phrases)) });
+    await saveSession();
   },
 
   setActive(id: string) {
@@ -165,6 +243,7 @@ export const vault = {
     }
     phrases = rest;
     write({ ...s, wallets, active: wallets[0].id, ...(await encrypt(password, rest)) });
+    await saveSession();
     return true;
   },
 
@@ -176,5 +255,6 @@ export const vault = {
     write({ ...s, ...(await encrypt(newPw, p)) });
     phrases = p;
     password = newPw;
+    await saveSession();
   },
 };
