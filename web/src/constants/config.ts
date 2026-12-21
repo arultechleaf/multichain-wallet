@@ -12,5 +12,5 @@ export const PROOF_REGISTRY = {
   address: process.env.NEXT_PUBLIC_PROOF_REGISTRY_ADDRESS ?? '',
 };
 
-/** Lock the wallet after this long without activity. */
-export const AUTO_LOCK_MS = 15 * 60_000;
+/** Lock the wallet after this long without activity (same as IDLE_LOCK_MS in services/vault). */
+export const AUTO_LOCK_MS = 5 * 60_000;

@@ -3,9 +3,8 @@ import { ChartCandlestick, ClockArrowUp, Droplets, RadioTower, Repeat2, ShieldCh
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect } from 'react';
-import { AUTO_LOCK_MS } from '../constants/config';
-import { lockWallet } from '../hooks/useSession';
-import { vault } from '../services/vault';
+import { lockWallet, resumeSession } from '../hooks/useSession';
+import { IDLE_LOCK_MS, touchSession, vault } from '../services/vault';
 import { useAppStore } from '../store';
 import { useActiveWalletName } from '../store/wallets';
 import { AiFab } from './AiChat';
@@ -33,19 +32,28 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { unlocked, chainId, setChain } = useAppStore();
   const name = useActiveWalletName();
 
-  // Guard: only an unlocked wallet sees the app.
+  // Guard: only an unlocked wallet sees the app. After a refresh, try the tab's session first.
   useEffect(() => {
-    if (!unlocked) router.replace(vault.exists() ? '/unlock' : '/welcome');
+    if (unlocked) return;
+    let live = true;
+    resumeSession().then((ok) => { if (live && !ok) router.replace(vault.exists() ? '/unlock' : '/welcome'); });
+    return () => { live = false; };
   }, [unlocked, router]);
 
   // Auto-lock after inactivity.
   useEffect(() => {
     if (!unlocked) return;
-    let t = setTimeout(lock, AUTO_LOCK_MS);
+    let t = setTimeout(lock, IDLE_LOCK_MS);
+    let saved = 0;
     function lock() {
       lockWallet();
     }
-    const bump = () => { clearTimeout(t); t = setTimeout(lock, AUTO_LOCK_MS); };
+    const bump = () => {
+      clearTimeout(t);
+      t = setTimeout(lock, IDLE_LOCK_MS);
+      // Remember the activity for refreshes, at most every 10 s.
+      if (Date.now() - saved > 10_000) { saved = Date.now(); touchSession(); }
+    };
     const ev = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
     ev.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     return () => { clearTimeout(t); ev.forEach((e) => window.removeEventListener(e, bump)); };

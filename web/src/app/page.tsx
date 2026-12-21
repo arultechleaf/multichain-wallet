@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Spinner } from '../components/ui';
+import { resumeSession } from '../hooks/useSession';
 import { vault } from '../services/vault';
 import { useAppStore } from '../store';
 
@@ -10,7 +11,8 @@ export default function Home() {
   const router = useRouter();
   const unlocked = useAppStore((s) => s.unlocked);
   useEffect(() => {
-    router.replace(unlocked ? '/dashboard' : vault.exists() ? '/unlock' : '/welcome');
+    if (unlocked) { router.replace('/dashboard'); return; }
+    resumeSession().then((ok) => router.replace(ok ? '/dashboard' : vault.exists() ? '/unlock' : '/welcome'));
   }, [router, unlocked]);
   return <div className="flex min-h-screen items-center justify-center"><Spinner /></div>;
 }

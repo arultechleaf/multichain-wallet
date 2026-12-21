@@ -15,7 +15,7 @@ npm run dev                          # http://localhost:3002
 ## Security model
 
 - The recovery phrase is encrypted in the browser with AES-GCM. The key comes from your password through PBKDF2-SHA256 with 600k iterations. Only the ciphertext is stored, in `localStorage` under `pc.vault`.
-- Decrypted phrases stay in memory only. Reloading the page, pressing Lock, or 15 minutes without activity locks the wallet.
+- Decrypted phrases stay in memory only. Reloading the page, pressing Lock, or 5 minutes without activity locks the wallet (a refresh does not; closing the tab does).
 - Every send, swap, proof anchor and secret reveal asks for the password again.
 - The backend receives only public addresses and a signed login nonce. The JWT is kept in memory.
 

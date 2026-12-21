@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Button, ErrorText, Input } from '../../../components/ui';
-import { useSession } from '../../../hooks/useSession';
+import { resumeSession, useSession } from '../../../hooks/useSession';
 import { vault } from '../../../services/vault';
 
 export default function Unlock() {
@@ -11,7 +11,11 @@ export default function Unlock() {
   const { unlock, busy, error } = useSession();
   const [forget, setForget] = useState(false);
 
-  useEffect(() => { if (!vault.exists()) router.replace('/welcome'); }, [router]);
+  useEffect(() => {
+    if (!vault.exists()) { router.replace('/welcome'); return; }
+    // A refreshed tab that was active in the last 5 minutes goes straight back in.
+    resumeSession().then((ok) => { if (ok) router.replace('/dashboard'); });
+  }, [router]);
 
   // Live countdown while locked out after too many wrong passwords.
   const [wait, setWait] = useState(() => vault.lockoutLeft());
