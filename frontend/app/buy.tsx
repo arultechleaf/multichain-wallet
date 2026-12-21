@@ -3,6 +3,7 @@ import * as Linking from 'expo-linking';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Body, Button, Card, Header, Input, Screen, SectionLabel } from '../src/components';
+import { CoinIcon, TokenBadge } from '../src/components/CoinIcon';
 import { CHAINS, getChain } from '../src/constants/chains';
 import { colors } from '../src/constants/theme';
 import { api } from '../src/services/api';
@@ -61,8 +62,27 @@ export default function BuyScreen() {
   return (
     <Screen>
       <Header title="Buy crypto" />
-      <SectionLabel>{`Coin · ${chain.name}`}</SectionLabel>
-      <Chips value={picked} options={assets} onChange={setAsset} />
+      <SectionLabel>Network</SectionLabel>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {BUYABLE.map((id) => {
+          const c = getChain(id);
+          return (
+            <Pressable key={id} onPress={() => setChain(id)} style={[s.netChip, id === chainId && s.netOn]}>
+              <CoinIcon chain={c} size={22} />
+              <Text style={[s.chipText, id === chainId && { color: colors.primary }]}>{c.name}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <SectionLabel>Coin</SectionLabel>
+      <View style={s.coins}>
+        {assets.map((a) => (
+          <Pressable key={a} onPress={() => setAsset(a)} style={[s.coin, a === picked && s.netOn]}>
+            {a === chain.symbol ? <CoinIcon chain={chain} size={34} /> : <TokenBadge symbol={a} size={34} />}
+            <Text style={[s.chipText, a === picked && { color: colors.primary }]}>{a}</Text>
+          </Pressable>
+        ))}
+      </View>
       <SectionLabel>Pay with</SectionLabel>
       <Chips value={fiat} options={[...FIATS]} onChange={(f) => { setFiat(f as (typeof FIATS)[number]); setAmount(''); }} />
       <SectionLabel>{`Amount (${fiat}, optional)`}</SectionLabel>
@@ -73,7 +93,7 @@ export default function BuyScreen() {
         <Text style={s.addr} selectable>{address}</Text>
       </Card>
       {error && <Body color={colors.danger}>{error}</Body>}
-      <Button label={busy ? 'Opening checkout...' : 'Continue to payment'} disabled={busy} onPress={start} />
+      <Button label={busy ? 'Opening checkout...' : `Buy ${picked}${Number(amount) > 0 ? ` with ${Number(amount).toLocaleString()} ${fiat}` : ''}`} disabled={busy} onPress={start} />
       <View style={s.note}>
         <Feather name="shield" size={14} color={colors.success} />
         <Text style={s.noteText}>Payment, identity check (KYC) and fees are handled by Transak, a licensed provider. The coins are sent straight to the address above; this app never holds your money.</Text>
@@ -95,6 +115,10 @@ function Chips({ value, options, onChange, label }: { value: string; options: st
 }
 
 const s = StyleSheet.create({
+  netChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingLeft: 4, paddingRight: 12, paddingVertical: 4 },
+  netOn: { borderColor: colors.primary, backgroundColor: '#F1EDFF' },
+  coins: { flexDirection: 'row', gap: 10 },
+  coin: { flex: 1, alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 16, paddingVertical: 12 },
   chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   on: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { color: colors.text, fontSize: 13, fontWeight: '600' },

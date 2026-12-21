@@ -14,6 +14,18 @@ const COLOR: Record<string, string> = {
 
 const GLYPH: Record<string, string> = { ethereum: 'Ξ', bitcoin: '₿' };
 
+/** Stablecoin badges (USDT green ₮, USDC blue $). */
+const TOKEN: Record<string, { bg: string; label: string }> = { USDT: { bg: '#26A17B', label: '₮' }, USDC: { bg: '#2775CA', label: '$' } };
+
+export function TokenBadge({ symbol, size = 32 }: { symbol: string; size?: number }) {
+  const t = TOKEN[symbol] ?? { bg: '#6B6596', label: symbol.slice(0, 1) };
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: '#fff', fontWeight: '800', fontSize: size * 0.5 }}>{t.label}</Text>
+    </View>
+  );
+}
+
 export function CoinIcon({ chain, size = 40 }: { chain: Chain; size?: number }) {
   const bg = COLOR[chain.coingeckoId ?? ''] ?? '#6B6596';
   const label = GLYPH[chain.coingeckoId ?? ''] ?? chain.symbol.replace(/^t/, '').slice(0, 1);
