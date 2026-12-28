@@ -86,7 +86,8 @@ async function decrypt(password: string, s: Stored): Promise<Record<string, stri
 function read(): Stored | null {
   if (typeof window === 'undefined') return null;
   const raw = localStorage.getItem(KEY);
-  return raw ? (JSON.parse(raw) as Stored) : null;
+  if (!raw || raw.length > 1048576) return null;
+  try { const v = JSON.parse(raw) as Stored; return v && Array.isArray(v.wallets) && typeof v.salt === 'string' && typeof v.iv === 'string' && typeof v.data === 'string' ? v : null; } catch { return null; }
 }
 const write = (s: Stored) => localStorage.setItem(KEY, JSON.stringify(s));
 
@@ -197,7 +198,7 @@ export const vault = {
   /** Re-checks the password (used before every send / swap). */
   async verify(pw: string) { const wait = lockRemainingMs(); if (wait > 0) throw new Error('Too many attempts. Try again in ' + Math.ceil(wait/1000) + 's.');
     const s = read();
-    if (!s) recordFailure(); return false;
+    if (!s) { recordFailure(); return false; }
     try {
       await decrypt(pw, s!);
       recordSuccess(); return true;
@@ -309,6 +310,7 @@ export async function exportVaultBackup(password: string): Promise<string> { if 
 }
 /** Verify password against a backup, then replace the local vault. Returns wallet count. */
 export async function importVaultBackup(json: string, password: string): Promise<number> {
+  if (json.length > 1048576) throw new Error('Backup file too large');
   let parsed: { format?: string; vault?: Stored };
   try { parsed = JSON.parse(json); } catch { throw new Error('Invalid backup file'); }
   const s = parsed?.format === 'proofchain-vault-backup' ? parsed.vault : (parsed as unknown as Stored);

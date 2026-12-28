@@ -18,7 +18,7 @@ test('v2 ML-KEM vault: create, verify, unlock, wrong password rejected', async (
   await vault.unlock('correct horse battery');
 });
 test('encrypted backup export/import round-trip, wrong password rejected', async () => {
-  const backup = await exportVaultBackup(PW);
+  const backup = await exportVaultBackup('correct horse battery');
   assert.match(backup, /proofchain-vault-backup/);
   assert.doesNotMatch(backup, /dummy phrase/);
   await assert.rejects(() => importVaultBackup(backup, 'wrong'));
