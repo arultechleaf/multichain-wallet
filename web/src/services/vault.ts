@@ -154,6 +154,11 @@ export function touchSession() {
   try { sessionStorage.setItem(ACTIVE_AT, String(Date.now())); } catch { /* ignore */ }
 }
 
+const LOCK_KEY='pc.lock';
+function lockState(){try{return JSON.parse(localStorage.getItem(LOCK_KEY)||'{}')}catch{return{}}}
+function lockRemainingMs(){const s=lockState();return Math.max(0,(s.until||0)-Date.now())}
+function recordFailure(){try{const s=lockState();const n=(s.n||0)+1;const wait=n<5?0:Math.min(300000,1000*2**(n-5));localStorage.setItem(LOCK_KEY,JSON.stringify({n,until:Date.now()+wait}))}catch{}}
+function recordSuccess(){try{localStorage.removeItem(LOCK_KEY)}catch{}}
 export const vault = {
   exists: () => !!read(),
   isUnlocked: () => phrases !== null,
@@ -174,7 +179,7 @@ export const vault = {
     const wait = vault.lockoutLeft();
     if (wait) throw new Error(`Too many wrong passwords. Try again in ${fmtWait(wait)}.`);
     try {
-      phrases = await decrypt(pw, s); if (s.v !== 2) { try { write({ ...s, v: 2, ...(await encrypt(pw, phrases)) }); } catch { /* keep legacy */ } }
+      phrases = await decrypt(pw, s!); if (s.v !== 2) { try { write({ ...s, v: 2, ...(await encrypt(pw, phrases)) }); } catch { /* keep legacy */ } }
     } catch (e) {
       // After 5 wrong tries: wait 30 s, doubling each further miss, up to 15 min.
       const f = readFails();
@@ -190,14 +195,14 @@ export const vault = {
   },
 
   /** Re-checks the password (used before every send / swap). */
-  async verify(pw: string) {
+  async verify(pw: string) { const wait = lockRemainingMs(); if (wait > 0) throw new Error('Too many attempts. Try again in ' + Math.ceil(wait/1000) + 's.');
     const s = read();
-    if (!s) return false;
+    if (!s) recordFailure(); return false;
     try {
-      await decrypt(pw, s);
-      return true;
+      await decrypt(pw, s!);
+      recordSuccess(); return true;
     } catch {
-      return false;
+      recordFailure(); return false;
     }
   },
 
@@ -234,7 +239,7 @@ export const vault = {
   async add(meta: WalletMeta, phrase: string, pw?: string) {
     const s = read();
     if (!s) {
-      if (!pw || pw.length < 8) throw new Error('Password must be at least 8 characters');
+      if (!pw || pw.length < 12) throw new Error('Password must be at least 12 characters');
       phrases = { [meta.id]: phrase };
       password = pw;
       write({ v: 2, wallets: [meta], active: meta.id, ...(await encrypt(pw, phrases)) });
@@ -284,7 +289,7 @@ export const vault = {
   async changePassword(oldPw: string, newPw: string) {
     const s = read();
     if (!s) throw new Error('No wallet');
-    if (newPw.length < 8) throw new Error('Password must be at least 8 characters');
+    if (newPw.length < 12) throw new Error('Password must be at least 12 characters');
     const p = await decrypt(oldPw, s);
     write({ ...s, ...(await encrypt(newPw, p)) });
     phrases = p;
@@ -297,7 +302,7 @@ export const vault = {
 export function vaultVersion(): 1 | 2 | null { const s = read(); return s ? (s.v === 2 || s.kemCipherText ? 2 : 1) : null; }
 
 /** Encrypted vault backup (still password-encrypted; safe to store as a file). */
-export function exportVaultBackup(): string {
+export async function exportVaultBackup(password: string): Promise<string> { if (!(await vault.verify(password))) throw new Error('Wrong password');
   const s = read();
   if (!s) throw new Error('No wallet on this device');
   return JSON.stringify({ format: 'proofchain-vault-backup', version: 1, exportedAt: new Date().toISOString(), vault: s }, null, 2);

@@ -3,13 +3,13 @@ import { useRef, useState } from 'react';
 import { exportVaultBackup, importVaultBackup, vaultVersion } from '../services/vault';
 
 export default function BackupPanel() {
-  const [password, setPassword] = useState('');
+  const [password, setPassword] = useState(''); const [exportPassword, setExportPassword] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const download = () => {
+  const download = async () => {
     try {
-      const blob = new Blob([exportVaultBackup()], { type: 'application/json' });
+      const blob = new Blob([await exportVaultBackup(password)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `proofchain-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;

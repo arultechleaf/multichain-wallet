@@ -17,9 +17,9 @@ export function passwordScore(pw: string) {
 const LABELS = ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'];
 const COLORS = ['bg-red-500', 'bg-red-500', 'bg-amber-500', 'bg-emerald-500', 'bg-emerald-600'];
 
-/** New password + confirm: at least 8 characters, strength "Fair" or better, and matching. */
+/** New password + confirm: at least 12 characters, strength "Fair" or better, and matching. */
 export function passwordError(pw: string, pw2: string) {
-  if (pw.length < 8) return 'At least 8 characters';
+  if (pw.length < 12) return 'At least 12 characters';
   if (passwordScore(pw) < 2) return 'Password is too weak: make it longer or mix letters, numbers and symbols';
   if (pw !== pw2) return 'Passwords do not match';
   return null;

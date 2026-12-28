@@ -12,7 +12,7 @@ import { walletService } from './wallet.service';
  */
 export const WC_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? '';
 export const wcEnabled = () => WC_PROJECT_ID.length > 0;
-const METHODS = ['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction', 'eth_sign'];
+const METHODS = ['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction', ];
 const EVENTS = ['accountsChanged', 'chainChanged'];
 
 export type WcProposal = { id: number; name: string; url: string; chains: string[] };
@@ -65,16 +65,16 @@ export async function approveRequest(r: WcRequest) {
   const params = r.params as unknown[];
   try {
     let result: unknown;
-    if (r.method === 'personal_sign' || r.method === 'eth_sign') {
+    if (r.method === 'personal_sign') {
       const raw = String(params[0]);
       result = await signer.signMessage(raw.startsWith('0x') ? getBytes(raw) : toUtf8Bytes(raw));
     } else if (r.method === 'eth_signTypedData_v4') {
       const typed = JSON.parse(String(params[1]));
       const { EIP712Domain, ...types } = typed.types ?? {};
-      result = await signer.signTypedData(typed.domain, types, typed.message);
+      result = await (assertFrom(params[0],signer.address),signer.signTypedData(typed.domain, types, typed.message));
     } else if (r.method === 'eth_sendTransaction') {
       if (!chain) throw new Error(`Unsupported chain ${r.chainId}`);
-      const tx = params[0] as Record<string, string>;
+      const tx=params[0] as Record<string,string>;assertFrom(tx.from,signer.address);if(!tx.to||!/^0x[0-9a-fA-F]{40}$/.test(tx.to))throw new Error('Invalid recipient');
       const sent = await signer.sendTransaction({ to: tx.to, value: tx.value ? BigInt(tx.value) : 0n, data: tx.data ?? '0x', gasLimit: tx.gas ? BigInt(tx.gas) : undefined });
       result = sent.hash;
     } else throw new Error(`Unsupported method ${r.method}`);
@@ -82,3 +82,32 @@ export async function approveRequest(r: WcRequest) {
     return typeof result === 'string' ? result : hexlify(new Uint8Array());
   } catch (e) { await respond(r.topic, r.id, undefined, e instanceof Error ? e.message : 'Request failed'); throw e; }
 }
+
+export function describeRequest(r: any): string[] {
+ const out: string[] = [];
+ try {
+  if (r.method === 'eth_sendTransaction') {
+   const tx = r.params?.[0] ?? {};
+   out.push('Send transaction on ' + r.chainId + ' to ' + (tx.to ?? '(contract creation)'));
+   if (tx.value) out.push('Value (wei): ' + BigInt(tx.value).toString());
+   const d = String(tx.data ?? '0x');
+   const sel = d.slice(0, 10).toLowerCase();
+   const word = (i: number) => d.slice(10 + i * 64, 10 + (i + 1) * 64);
+   const addr = (i: number) => '0x' + word(i).slice(-40);
+   const amt = (i: number) => { try { return BigInt('0x' + (word(i) || '0')).toString(); } catch { return '?'; } };
+   if (sel === '0x095ea7b3') { out.push('WARNING: TOKEN APPROVAL for spender ' + addr(0) + ' amount ' + amt(1) + (amt(1).length > 30 ? ' (UNLIMITED - spender can drain this token)' : '')); }
+   else if (sel === '0xa22cb465') out.push('WARNING: setApprovalForAll operator ' + addr(0) + ' approved=' + (amt(1) !== '0') + ' (NFT collection access)');
+   else if (sel === '0xa9059cbb') out.push('Token transfer to ' + addr(0) + ' amount ' + amt(1));
+   else if (sel === '0x23b872dd') out.push('WARNING: transferFrom ' + addr(0) + ' -> ' + addr(1) + ' amount ' + amt(2));
+   else if (d.length > 2) out.push('Contract call selector ' + sel + ' - verify this dApp; unknown calls can move funds.');
+  } else if (r.method === 'personal_sign') out.push('Sign message: ' + String(r.params?.[0] ?? '').slice(0, 200));
+  else if (String(r.method).startsWith('eth_signTypedData')) {
+   const t = typeof r.params?.[1] === 'string' ? JSON.parse(r.params[1]) : r.params?.[1];
+   out.push('Sign typed data: ' + (t?.primaryType ?? '?') + ' for ' + (t?.domain?.name ?? '?') + ' chain ' + (t?.domain?.chainId ?? '?'));
+   if (/permit/i.test(String(t?.primaryType))) out.push('WARNING: PERMIT signature - grants token spending without a transaction. Only sign if you initiated this.');
+   out.push(JSON.stringify(t?.message ?? {}).slice(0, 400));
+  }
+ } catch { out.push('Could not decode request - reject unless you fully trust this dApp.'); }
+ return out;
+}
+function assertFrom(addr: any, account: string) { if (addr && String(addr).toLowerCase() !== account.toLowerCase()) throw new Error('Request account mismatch'); }

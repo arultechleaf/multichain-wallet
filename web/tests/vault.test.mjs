@@ -18,7 +18,7 @@ test('v2 ML-KEM vault: create, verify, unlock, wrong password rejected', async (
   await vault.unlock('correct horse battery');
 });
 test('encrypted backup export/import round-trip, wrong password rejected', async () => {
-  const backup = exportVaultBackup();
+  const backup = await exportVaultBackup(PW);
   assert.match(backup, /proofchain-vault-backup/);
   assert.doesNotMatch(backup, /dummy phrase/);
   await assert.rejects(() => importVaultBackup(backup, 'wrong'));
@@ -28,14 +28,14 @@ test('encrypted backup export/import round-trip, wrong password rejected', async
 test('legacy v1 vault unlocks and migrates to v2', async () => {
   const enc = new TextEncoder();
   const salt = crypto.getRandomValues(new Uint8Array(16)); const iv = crypto.getRandomValues(new Uint8Array(12));
-  const base = await crypto.subtle.importKey('raw', enc.encode('legacy pw'), 'PBKDF2', false, ['deriveKey']);
+  const base = await crypto.subtle.importKey('raw', enc.encode('legacy password 123'), 'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ w1: 'legacy dummy' })));
   const b64 = (b) => Buffer.from(b).toString('base64');
   store.set(KEY(), JSON.stringify({ v: 1, wallets: [meta], active: 'w1', salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) }));
   assert.equal(vaultVersion(), 1);
-  await vault.unlock('legacy pw');
+  await vault.unlock('legacy password 123');
   const raw = JSON.parse(store.get(KEY()));
   assert.equal(raw.v, 2); assert.equal(raw.kem, 'ML-KEM-768');
-  assert.equal(await vault.verify('legacy pw'), true);
+  assert.equal(await vault.verify('legacy password 123'), true);
 });

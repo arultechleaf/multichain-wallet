@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { approveProposal, approveRequest, disconnectSession, initWalletConnect, pairWalletConnect, rejectProposal, rejectRequest, wcEnabled, type WcProposal, type WcRequest } from '../../../services/walletconnect';
+import { vault } from '@/services/vault';
+import { approveProposal, approveRequest, describeRequest, disconnectSession, initWalletConnect, pairWalletConnect, rejectProposal, rejectRequest, wcEnabled, type WcProposal, type WcRequest } from '../../../services/walletconnect';
 
 export default function ConnectPage() {
   const [uri, setUri] = useState('');
@@ -8,7 +9,7 @@ export default function ConnectPage() {
   const [proposal, setProposal] = useState<WcProposal | null>(null);
   const [request, setRequest] = useState<WcRequest | null>(null);
   const [sessions, setSessions] = useState<{ topic: string; name: string; url: string }[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const [pw, setPw] = useState('');
   useEffect(() => { if (wcEnabled()) initWalletConnect({ onProposal: setProposal, onRequest: setRequest, onSessions: setSessions }).catch((e) => setMsg(e instanceof Error ? e.message : 'WalletConnect failed to start')); }, []);
   const run = async (fn: () => Promise<void>, ok: string) => { setBusy(true); try { await fn(); setMsg(ok); } catch (e) { setMsg(e instanceof Error ? e.message : 'Failed'); } finally { setBusy(false); } };
   return (
@@ -31,7 +32,7 @@ export default function ConnectPage() {
           </div>
         </section>
       )}
-      {request && (
+      {request && (<div className="space-y-2 rounded-xl border border-amber-500/40 p-3 text-sm"><p className="font-semibold">Review carefully - dApp identity is self-declared and unverified.</p>{describeRequest(request).map((l: string,i: number)=><p key={i} className={l.startsWith('WARNING')?'text-red-500 font-semibold':'break-all'}>{l}</p>)}<input type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="Wallet password to approve" className="w-full rounded-lg border border-line bg-transparent px-3 py-2" /></div>)} {request && (
         <section className="rounded-2xl border border-line bg-surface p-5 space-y-3">
           <h2 className="font-semibold">Request: {request.method}</h2>
           <p className="text-sm text-muted">Chain {request.chainId}. Review carefully — approving a transaction spends real funds.</p>
