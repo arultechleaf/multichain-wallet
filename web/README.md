@@ -32,3 +32,10 @@ npm run dev                          # http://localhost:3002
 | `/activity` `/proofs` `/settings` `/assistant` | History, proofs, wallets and preferences, AI assistant |
 
 When you change chain code in `frontend/src/chains`, copy it to `web/src/chains`.
+
+## WalletConnect, backup, and tests
+
+- **WalletConnect (EVM dApps):** open **Settings → WalletConnect** (`/connect`), paste a dApp `wc:` pairing URI, and approve/reject each session, `personal_sign`, `eth_signTypedData_v4`, and `eth_sendTransaction` request explicitly. It is env-gated: set `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in Vercel (project ID from https://cloud.reown.com) and redeploy to enable it. Without the ID the page explains the missing configuration and pairing is disabled.
+- **Encrypted vault backup:** **Settings → Encrypted vault backup** exports a JSON backup of the password-encrypted vault (ML-KEM-768 hybrid v2; legacy v1 backups also restore) and restores it after verifying the backup password. Restoring replaces the vault on that device. The backup file still needs the wallet password — store it safely anyway.
+- **Vault encryption (v2):** PBKDF2-SHA256 (600k rounds) split into password material + a seed for deterministic ML-KEM-768 (FIPS 203) key generation; the ML-KEM shared secret and password material are combined via HKDF-SHA256 into an AES-256-GCM key. Legacy v1 vaults still unlock and migrate to v2. Because the ML-KEM keypair is password-derived, security remains bounded by password strength — PQC defense-in-depth/crypto-agility, not quantum-proofing a weak password. Chain signing is unchanged.
+- **Tests:** `npm test` compiles the vault and runs Node tests covering v2 creation/unlock, wrong-password rejection, encrypted backup export/import, and legacy v1 unlock + migration to v2.

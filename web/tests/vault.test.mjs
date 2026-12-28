@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const store = new Map(); const ss = new Map();
+globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+globalThis.sessionStorage = { getItem: (k) => ss.get(k) ?? null, setItem: (k, v) => ss.set(k, String(v)), removeItem: (k) => ss.delete(k) };
+globalThis.window = globalThis;
+const { vault, vaultVersion, exportVaultBackup, importVaultBackup } = await import('../.test-build/vault.js');
+const meta = { id: 'w1', name: 'Test', createdAt: 1 };
+const KEY = () => [...store.keys()].find((k) => store.get(k).includes('salt'));
+test('v2 ML-KEM vault: create, verify, unlock, wrong password rejected', async () => {
+  await vault.add(meta, 'dummy phrase for tests only', 'correct horse battery');
+  const raw = JSON.parse(store.get(KEY()));
+  assert.equal(raw.v, 2); assert.equal(raw.kem, 'ML-KEM-768');
+  assert.equal(Buffer.from(raw.kemCipherText, 'base64').length, 1088);
+  assert.equal(vaultVersion(), 2);
+  assert.equal(await vault.verify('correct horse battery'), true);
+  assert.equal(await vault.verify('wrong'), false);
+  await vault.unlock('correct horse battery');
+});
+test('encrypted backup export/import round-trip, wrong password rejected', async () => {
+  const backup = exportVaultBackup();
+  assert.match(backup, /proofchain-vault-backup/);
+  assert.doesNotMatch(backup, /dummy phrase/);
+  await assert.rejects(() => importVaultBackup(backup, 'wrong'));
+  assert.equal(await importVaultBackup(backup, 'correct horse battery'), 1);
+  await assert.rejects(() => importVaultBackup('{"nope":1}', 'correct horse battery'));
+});
+test('legacy v1 vault unlocks and migrates to v2', async () => {
+  const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16)); const iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey('raw', enc.encode('legacy pw'), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ w1: 'legacy dummy' })));
+  const b64 = (b) => Buffer.from(b).toString('base64');
+  store.set(KEY(), JSON.stringify({ v: 1, wallets: [meta], active: 'w1', salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) }));
+  assert.equal(vaultVersion(), 1);
+  await vault.unlock('legacy pw');
+  const raw = JSON.parse(store.get(KEY()));
+  assert.equal(raw.v, 2); assert.equal(raw.kem, 'ML-KEM-768');
+  assert.equal(await vault.verify('legacy pw'), true);
+});

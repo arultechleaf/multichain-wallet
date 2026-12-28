@@ -295,3 +295,20 @@ export const vault = {
 
 /** Stored vault format: 2 = ML-KEM-768 hybrid, 1 = legacy, null = none. */
 export function vaultVersion(): 1 | 2 | null { const s = read(); return s ? (s.v === 2 || s.kemCipherText ? 2 : 1) : null; }
+
+/** Encrypted vault backup (still password-encrypted; safe to store as a file). */
+export function exportVaultBackup(): string {
+  const s = read();
+  if (!s) throw new Error('No wallet on this device');
+  return JSON.stringify({ format: 'proofchain-vault-backup', version: 1, exportedAt: new Date().toISOString(), vault: s }, null, 2);
+}
+/** Verify password against a backup, then replace the local vault. Returns wallet count. */
+export async function importVaultBackup(json: string, password: string): Promise<number> {
+  let parsed: { format?: string; vault?: Stored };
+  try { parsed = JSON.parse(json); } catch { throw new Error('Invalid backup file'); }
+  const s = parsed?.format === 'proofchain-vault-backup' ? parsed.vault : (parsed as unknown as Stored);
+  if (!s || (s.v !== 1 && s.v !== 2) || !Array.isArray(s.wallets) || typeof s.salt !== 'string' || typeof s.iv !== 'string' || typeof s.data !== 'string') throw new Error('Invalid backup file');
+  await decrypt(password, s);
+  write(s);
+  return s.wallets.length;
+}

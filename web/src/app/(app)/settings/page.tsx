@@ -1,4 +1,5 @@
 'use client';
+import BackupPanel from '../../../components/BackupPanel';
 import { ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -130,7 +131,9 @@ export default function Settings() {
               <div className="mt-2 flex gap-2"><CopyButton secret text={secret.value} /><Button variant="ghost" onClick={() => setSecret(null)}>Hide</Button></div>
             </div>
           )}
-          <div className="space-y-3 border-t border-line pt-3">
+          <BackupPanel />
+      <a href="/connect" className="block rounded-2xl border border-line bg-surface p-5 text-sm font-medium">WalletConnect — connect to a dApp →</a>
+      <div className="space-y-3 border-t border-line pt-3">
             <p className="text-sm font-semibold">Change password</p>
             <Input type="password" placeholder="Current password" value={pwOld} onChange={(e) => setPwOld(e.target.value)} />
             <PasswordFields pw={pw} pw2={pw2} setPw={setPw} setPw2={setPw2} />

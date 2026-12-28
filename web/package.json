@@ -6,7 +6,8 @@
     "dev": "next dev -p 3002",
     "build": "next build",
     "start": "next start -p 3002",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsc src/services/vault.ts --outDir .test-build --module nodenext --target es2022 --moduleResolution nodenext --skipLibCheck && node --test tests/vault.test.mjs"
   },
   "dependencies": {
     "@noble/curves": "^2.0.1",
@@ -15,6 +16,9 @@
     "@scure/base": "^2.0.0",
     "@scure/bip32": "^2.0.1",
     "@scure/btc-signer": "^2.0.1",
+    "@walletconnect/core": "^2.26.2",
+    "@walletconnect/utils": "^2.26.2",
+    "@walletconnect/web3wallet": "^1.16.1",
     "ethers": "^6.13.4",
     "expo": "^58.1.2",
     "lucide-react": "latest",
