@@ -1,3 +1,4 @@
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 /**
  * Browser vault. Recovery phrases are encrypted with AES-GCM; the key comes from the user's
  * password via PBKDF2-SHA256 (600k rounds). Only ciphertext is stored (localStorage).
@@ -9,7 +10,7 @@ const ROUNDS = 600_000;
 export interface WalletMeta { id: string; name: string; address: string }
 
 interface Stored {
-  v: 1;
+  v: 1 | 2; kem?: 'ML-KEM-768'; kemCipherText?: string;
   wallets: WalletMeta[];
   active: string | null;
   salt: string;
@@ -31,24 +32,57 @@ async function deriveKey(password: string, salt: Uint8Array) {
   );
 }
 
+const enc = new TextEncoder(); const dec = new TextDecoder();
+const PQC_INFO = 'proofchain-vault-v2-ml-kem-768';
+/**
+ * v2 hybrid PQC key: PBKDF2-SHA256(password, salt, 600k) -> 96 bytes split
+ * into 32-byte password material + 64-byte seed for deterministic
+ * ML-KEM-768 (FIPS 203) keygen. Encapsulation shared secret is combined
+ * with password material via HKDF-SHA256 into the AES-256-GCM key.
+ * No ML-KEM secret key is stored; decryption re-derives it from the
+ * password and decapsulates the stored 1088-byte kemCipherText.
+ * Honest scope: security remains bounded by password strength + PBKDF2;
+ * defense-in-depth/crypto-agility, not quantum-proofing a weak password.
+ * Chain signing unchanged (supported chains do not verify ML-KEM).
+ */
+async function hybridKey(password: string, salt: Uint8Array, kemCipherText?: Uint8Array) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt as BufferSource, iterations: ROUNDS, hash: 'SHA-256' }, base, 96 * 8));
+  const keys = ml_kem768.keygen(bits.slice(32, 96));
+  const encap = kemCipherText ? null : ml_kem768.encapsulate(keys.publicKey);
+  const cipherText = kemCipherText ?? encap!.cipherText;
+  const shared = kemCipherText ? ml_kem768.decapsulate(kemCipherText, keys.secretKey) : encap!.sharedSecret;
+  const ikm = new Uint8Array(64); ikm.set(bits.slice(0, 32)); ikm.set(shared, 32);
+  const hkdf = await crypto.subtle.importKey('raw', ikm as BufferSource, 'HKDF', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: salt as BufferSource, info: enc.encode(PQC_INFO) }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  bits.fill(0); ikm.fill(0); shared.fill(0); keys.secretKey.fill(0);
+  return { key, cipherText };
+}
 async function encrypt(password: string, phrases: Record<string, string>) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveKey(password, salt);
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(phrases)));
-  return { salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(ct)) };
+  const { key, cipherText } = await hybridKey(password, salt);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(PQC_INFO) }, key, enc.encode(JSON.stringify(phrases)));
+  return { kem: 'ML-KEM-768' as const, kemCipherText: b64(cipherText), salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(data)) };
 }
-
 async function decrypt(password: string, s: Stored): Promise<Record<string, string>> {
-  const key = await deriveKey(password, unb64(s.salt));
   try {
-    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(s.iv) as BufferSource }, key, unb64(s.data) as BufferSource);
-    return JSON.parse(new TextDecoder().decode(pt));
-  } catch {
-    throw new Error('Wrong password');
-  }
+    let plain: ArrayBuffer;
+    if (s.v === 2 || s.kemCipherText) {
+      if (s.kem !== 'ML-KEM-768' || !s.kemCipherText) throw new Error('bad');
+      const ct = unb64(s.kemCipherText);
+      if (ct.length !== 1088) throw new Error('bad');
+      const { key } = await hybridKey(password, unb64(s.salt), ct);
+      plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(s.iv), additionalData: enc.encode(PQC_INFO) }, key, unb64(s.data));
+    } else {
+      const key = await deriveKey(password, unb64(s.salt));
+      plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(s.iv) }, key, unb64(s.data));
+    }
+    const phrases = JSON.parse(dec.decode(plain));
+    if (!phrases || typeof phrases !== 'object' || Array.isArray(phrases)) throw new Error('bad');
+    return phrases;
+  } catch { throw new Error('Wrong password'); }
 }
-
 function read(): Stored | null {
   if (typeof window === 'undefined') return null;
   const raw = localStorage.getItem(KEY);
@@ -140,7 +174,7 @@ export const vault = {
     const wait = vault.lockoutLeft();
     if (wait) throw new Error(`Too many wrong passwords. Try again in ${fmtWait(wait)}.`);
     try {
-      phrases = await decrypt(pw, s);
+      phrases = await decrypt(pw, s); if (s.v !== 2) { try { write({ ...s, v: 2, ...(await encrypt(pw, phrases)) }); } catch { /* keep legacy */ } }
     } catch (e) {
       // After 5 wrong tries: wait 30 s, doubling each further miss, up to 15 min.
       const f = readFails();
@@ -203,7 +237,7 @@ export const vault = {
       if (!pw || pw.length < 8) throw new Error('Password must be at least 8 characters');
       phrases = { [meta.id]: phrase };
       password = pw;
-      write({ v: 1, wallets: [meta], active: meta.id, ...(await encrypt(pw, phrases)) });
+      write({ v: 2, wallets: [meta], active: meta.id, ...(await encrypt(pw, phrases)) });
       await saveSession();
       return;
     }
@@ -258,3 +292,6 @@ export const vault = {
     await saveSession();
   },
 };
+
+/** Stored vault format: 2 = ML-KEM-768 hybrid, 1 = legacy, null = none. */
+export function vaultVersion(): 1 | 2 | null { const s = read(); return s ? (s.v === 2 || s.kemCipherText ? 2 : 1) : null; }
