@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 3002",
     "typecheck": "tsc --noEmit",
-    "test": "tsc src/services/vault.ts src/services/approvals-core.ts --outDir .test-build --module nodenext --target es2022 --moduleResolution nodenext --skipLibCheck && node --test tests/*.test.mjs"
+    "test": "tsc src/services/vault.ts src/services/approvals-core.ts --outDir .test-build --module nodenext --target es2022 --moduleResolution nodenext --skipLibCheck && tsc src/security/passkeyCore.ts src/security/txRisk.ts --outDir .test-build-security --module nodenext --target es2022 --moduleResolution nodenext --skipLibCheck && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@noble/curves": "^2.0.1",

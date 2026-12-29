@@ -1,5 +1,7 @@
 'use client';
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ClipboardPaste, ExternalLink, HelpCircle, Info, Wallet } from 'lucide-react';
+import { assessTxRisk } from '../../../security/txRisk';
+import { TxRiskPanel } from '../../../components/TxRiskPanel';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
@@ -55,6 +57,7 @@ function Send() {
   const [review, setReview] = useState(false);
   const [showRbfHelp, setShowRbfHelp] = useState(false);
   const [ackRisk, setAckRisk] = useState(false);
+  const [riskAck, setRiskAck] = useState(false);
   const [typed, setTyped] = useState('');
   const addresses = useAppStore((s) => s.addresses);
   const history = useHistory();
@@ -84,6 +87,15 @@ function Send() {
   useEffect(() => setAckRisk(false), [addr]);
   // Large send: more than half the balance must be confirmed by typing the amount.
   const large = validAmount && balance !== null && Number(balance) > 0 && Number(amount) > Number(balance) / 2;
+  const txRisk = assessTxRisk({
+    method: 'eth_sendTransaction', from, to: addr,
+    chainId: chain.chainId, expectedChainId: chain.chainId, isTestnet: !!chain.testnet,
+    knownAddresses: [...saved.map((c) => c.address), ...history.items.map((h) => h.counterparty ?? '')],
+    ownAddresses: Object.values(addresses),
+    largeShareOfBalance: large,
+    simulation: preview?.problem && /revert/i.test(preview.problem) ? 'revert' : preview?.simulated ? 'ok' : 'unknown',
+    simulationDetail: preview?.problem,
+  });
   const typedOk = !large || typed.trim() === amount.trim();
   useEffect(() => setTyped(''), [amount, review]);
 
@@ -176,7 +188,8 @@ function Send() {
           {large && (
             <div className="space-y-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-warning">
               <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="h-4 w-4" /> Large transfer: more than half of your {chain.symbol} balance.</p>
-              <p>Type the amount <span className="font-mono font-bold">{amount}</span> to confirm.</p>
+              <TxRiskPanel risk={txRisk} acknowledged={riskAck} onAcknowledged={setRiskAck} />
+          <p>Type the amount <span className="font-mono font-bold">{amount}</span> to confirm.</p>
               <input value={typed} onChange={(e) => setTyped(e.target.value.replace(',', '.'))} inputMode="decimal" placeholder={amount}
                 className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 font-mono text-sm text-ink outline-none focus:border-primary" />
             </div>

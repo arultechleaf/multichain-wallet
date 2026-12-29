@@ -1,3 +1,4 @@
+import { assessTxRisk, simulateTx, type TxRisk } from '../security/txRisk';
 // @ts-ignore - upstream pino Logger type mismatch
 import { getBytes, hexlify, toUtf8Bytes } from 'ethers';
 import { evmSigner } from '../chains/evm';
@@ -111,3 +112,30 @@ export function describeRequest(r: any): string[] {
  return out;
 }
 function assertFrom(addr: any, account: string) { if (addr && String(addr).toLowerCase() !== account.toLowerCase()) throw new Error('Request account mismatch'); }
+
+/* Pre-signing scam check for WalletConnect requests. Simulation uses the
+   RPC already configured for that chain in this app - no new third party. */
+function wcTxParams(request: WcRequest): { from?: string; to?: string; value?: string; data?: string } {
+  const p = Array.isArray(request.params) ? request.params[0] : undefined;
+  return p && typeof p === 'object' ? p as { from?: string; to?: string; value?: string; data?: string } : {};
+}
+export function riskForWcRequest(request: WcRequest, sim?: { simulation: 'ok' | 'revert' | 'unknown'; simulationDetail?: string; contractCode: 'contract' | 'eoa' | 'unknown' }): TxRisk {
+  const chainNum = Number(request.chainId.split(':')[1]); const chain = CHAINS.find((c) => c.chainId === chainNum);
+  const tx = wcTxParams(request);
+  const params = Array.isArray(request.params) ? request.params : [];
+  const typedData = /signTypedData/i.test(request.method) ? (params[1] ?? params[0]) : undefined;
+  return assessTxRisk({
+    method: request.method, from: tx.from, to: tx.to, valueWei: tx.value, data: tx.data,
+    chainId: chainNum, expectedChainId: chain ? chainNum : undefined,
+    isTestnet: !!chain?.testnet, typedData,
+    simulation: sim?.simulation ?? 'unknown', simulationDetail: sim?.simulationDetail,
+    contractCode: sim?.contractCode ?? 'unknown',
+  });
+}
+export async function simulateWcRequest(request: WcRequest) {
+  const chain = CHAINS.find((c) => c.chainId === Number(request.chainId.split(':')[1]));
+  const tx = wcTxParams(request);
+  if (!chain?.rpcUrl || !tx.to || !/eth_sendTransaction|eth_signTransaction/i.test(request.method))
+    return { simulation: 'unknown' as const, contractCode: 'unknown' as const };
+  return simulateTx({ rpcUrl: chain.rpcUrl, from: tx.from, to: tx.to, valueWei: tx.value, data: tx.data });
+}

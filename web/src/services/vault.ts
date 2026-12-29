@@ -102,6 +102,9 @@ const fmtWait = (s: number) => (s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`)
 
 /** In-memory state while unlocked. */
 let phrases: Record<string, string> | null = null;
+/* Wallet-set/password changes invalidate a passkey enrollment (its wrapped
+   copy would be stale). Password unlock always remains available. */
+function clearPasskeyEnrollment() { try { localStorage.removeItem('pc.passkey.v1'); } catch { /* ignore */ } }
 let password: string | null = null;
 
 /**
@@ -243,13 +246,13 @@ export const vault = {
       if (!pw || pw.length < 12) throw new Error('Password must be at least 12 characters');
       phrases = { [meta.id]: phrase };
       password = pw;
-      write({ v: 2, wallets: [meta], active: meta.id, ...(await encrypt(pw, phrases)) });
+      clearPasskeyEnrollment(); write({ v: 2, wallets: [meta], active: meta.id, ...(await encrypt(pw, phrases)) });
       await saveSession();
       return;
     }
     if (!phrases || !password) throw new Error('Unlock first');
     phrases = { ...phrases, [meta.id]: phrase };
-    write({ ...s, wallets: [...s.wallets, meta], active: meta.id, ...(await encrypt(password, phrases)) });
+    clearPasskeyEnrollment(); write({ ...s, wallets: [...s.wallets, meta], active: meta.id, ...(await encrypt(password, phrases)) });
     await saveSession();
   },
 
@@ -277,22 +280,46 @@ export const vault = {
     const { [id]: _gone, ...rest } = phrases;
     const wallets = s.wallets.filter((w) => w.id !== id);
     if (!wallets.length) {
-      localStorage.removeItem(KEY);
+      clearPasskeyEnrollment(); localStorage.removeItem(KEY);
       vault.lock();
       return false;
     }
     phrases = rest;
-    write({ ...s, wallets, active: wallets[0].id, ...(await encrypt(password, rest)) });
+    clearPasskeyEnrollment(); write({ ...s, wallets, active: wallets[0].id, ...(await encrypt(password, rest)) });
     await saveSession();
     return true;
   },
 
+  /* Passkey enrollment: only after password re-authentication. Returns a copy
+     of the phrases for wrapping under the WebAuthn PRF key; the password
+     itself is never stored by the passkey feature. */
+  async phrasesForPasskey(pw: string): Promise<Record<string, string>> {
+    const s = read();
+    if (!s) throw new Error('No wallet on this device');
+    return { ...(await decrypt(pw, s)) };
+  },
+  /* Passkey unlock: phrases from the PRF-wrapped copy must match the stored
+     wallet set exactly, otherwise the enrollment is stale (wallet added,
+     removed or restored) and the user falls back to password. The wallet
+     password is not known in this session. */
+  async unlockWithPhrases(candidate: Record<string, string>): Promise<void> {
+    const s = read();
+    if (!s) throw new Error('No wallet on this device');
+    const ids = s.wallets.map((w) => w.id).sort();
+    const got = Object.keys(candidate).sort();
+    const valid = ids.length === got.length && ids.every((id, i) => id === got[i])
+      && Object.values(candidate).every((p) => [12, 15, 18, 21, 24].includes(p.trim().split(/\s+/).length));
+    if (!valid) { clearPasskeyEnrollment(); throw new Error('This passkey no longer matches this wallet and was removed from this device. Unlock with your password.'); }
+    phrases = { ...candidate };
+    password = null;
+    await saveSession();
+  },
   async changePassword(oldPw: string, newPw: string) {
     const s = read();
     if (!s) throw new Error('No wallet');
     if (newPw.length < 12) throw new Error('Password must be at least 12 characters');
     const p = await decrypt(oldPw, s);
-    write({ ...s, ...(await encrypt(newPw, p)) });
+    clearPasskeyEnrollment(); write({ ...s, ...(await encrypt(newPw, p)) });
     phrases = p;
     password = newPw;
     await saveSession();
@@ -316,6 +343,6 @@ export async function importVaultBackup(json: string, password: string): Promise
   const s = parsed?.format === 'proofchain-vault-backup' ? parsed.vault : (parsed as unknown as Stored);
   if (!s || (s.v !== 1 && s.v !== 2) || !Array.isArray(s.wallets) || typeof s.salt !== 'string' || typeof s.iv !== 'string' || typeof s.data !== 'string') throw new Error('Invalid backup file');
   await decrypt(password, s);
-  write(s);
+  clearPasskeyEnrollment(); write(s);
   return s.wallets.length;
 }

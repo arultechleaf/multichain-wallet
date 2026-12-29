@@ -1,5 +1,7 @@
 'use client';
 import { ArrowUpDown, CheckCircle2, ChevronDown, Clock, ExternalLink, Loader2, SlidersHorizontal, XCircle } from 'lucide-react';
+import { assessTxRisk, simulateTx } from '../../../security/txRisk';
+import { TxRiskPanel } from '../../../components/TxRiskPanel';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -66,6 +68,8 @@ function Swap() {
   const fromPrice = useLivePrice(chain, from?.contract);
   const toPrice = useLivePrice(toChain, to?.contract);
   const [quote, setQuote] = useState<SwapQuote | null>(null);
+  const [riskAck, setRiskAck] = useState(false);
+  const [swapSim, setSwapSim] = useState<{ simulation: 'ok' | 'revert' | 'unknown'; simulationDetail?: string; contractCode: 'contract' | 'eoa' | 'unknown' }>({ simulation: 'unknown', contractCode: 'unknown' });
   const [quoting, setQuoting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -228,6 +232,23 @@ function Swap() {
   const getUsd = quote && toPrice != null ? Number(quote.toAmount) * toPrice : null;
   const impact = payUsd && getUsd ? ((getUsd - payUsd) / payUsd) * 100 : null;
 
+  const swapTx = (quote?.raw as { transactionRequest?: { to?: string; data?: string; value?: string } } | undefined)?.transactionRequest;
+  const swapRisk = quote ? assessTxRisk({
+    method: 'eth_sendTransaction', to: swapTx?.to, valueWei: swapTx?.value, data: swapTx?.data,
+    chainId: quote.fromChain.chainId, expectedChainId: chain.chainId, isTestnet: !!chain.testnet,
+    simulation: swapSim.simulation, simulationDetail: swapSim.simulationDetail, contractCode: swapSim.contractCode,
+  }) : null;
+  useEffect(() => {
+    setRiskAck(false);
+    if (!quote || !swapTx?.to) { setSwapSim({ simulation: 'unknown', contractCode: 'unknown' }); return; }
+    let cancelled = false;
+    simulateTx({ rpcUrl: chain.rpcUrl, to: swapTx.to, valueWei: swapTx.value, data: swapTx.data })
+      .then((r) => { if (!cancelled) setSwapSim(r); })
+      .catch(() => { if (!cancelled) setSwapSim({ simulation: 'unknown', contractCode: 'unknown' }); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quote?.raw]);
+
   return (
     <div className="mx-auto max-w-lg space-y-3">
       <div className="flex items-center">
@@ -344,7 +365,8 @@ function Swap() {
       {quote && crossChain && <p className="rounded-xl bg-amber-50 p-3 text-xs text-warning">{bridgeRiskText(quote)}</p>}
 
       <ErrorText>{err ?? (!busy && status && status !== 'Cancelled' ? status : null)}</ErrorText>
-      <Button className="w-full py-3.5 text-base" loading={busy} disabled={!quote || busy || over} onClick={swap}>{cta}</Button>
+      {swapRisk && <TxRiskPanel risk={swapRisk} acknowledged={riskAck} onAcknowledged={setRiskAck} />}
+      <Button className="w-full py-3.5 text-base" loading={busy} disabled={!quote || busy || over || (swapRisk?.level === 'red' && !riskAck)} onClick={swap}>{cta}</Button>
 
       {chain.testnet && chain.family === 'evm' && <CrossChainDemo key={chain.id} chain={chain} />}
 

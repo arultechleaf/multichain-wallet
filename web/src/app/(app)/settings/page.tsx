@@ -1,5 +1,6 @@
 'use client';
 import BackupPanel from '../../../components/BackupPanel';
+import { PasskeySettings } from '../../../components/PasskeySettings';
 import { ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -141,6 +142,8 @@ export default function Settings() {
             <Button onClick={changePw} disabled={!pwOld || !!passwordError(pw, pw2)}>Change password</Button>
           </div>
         </Card>
+
+        <PasskeySettings />
 
         <Card className="space-y-3">
           <h2 className="font-bold text-danger">Danger zone</h2>

@@ -1,13 +1,25 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { TxRiskPanel } from '../../../components/TxRiskPanel';
+import type { TxRisk } from '../../../security/txRisk';
 import { vault } from '@/services/vault';
-import { approveProposal, approveRequest, describeRequest, disconnectSession, initWalletConnect, pairWalletConnect, rejectProposal, rejectRequest, wcEnabled, type WcProposal, type WcRequest } from '../../../services/walletconnect';
+import { approveProposal, approveRequest, describeRequest, riskForWcRequest, simulateWcRequest, disconnectSession, initWalletConnect, pairWalletConnect, rejectProposal, rejectRequest, wcEnabled, type WcProposal, type WcRequest } from '../../../services/walletconnect';
 
 export default function ConnectPage() {
   const [uri, setUri] = useState('');
   const [msg, setMsg] = useState(wcEnabled() ? '' : 'WalletConnect is not configured yet. Set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID in Vercel (from cloud.reown.com) and redeploy.');
   const [proposal, setProposal] = useState<WcProposal | null>(null);
   const [request, setRequest] = useState<WcRequest | null>(null);
+  const [wcRisk, setWcRisk] = useState<TxRisk | null>(null);
+  const [riskAck, setRiskAck] = useState(false);
+  useEffect(() => {
+    setRiskAck(false);
+    if (!request) { setWcRisk(null); return; }
+    setWcRisk(riskForWcRequest(request));
+    let cancelled = false;
+    simulateWcRequest(request).then((sim) => { if (!cancelled) setWcRisk(riskForWcRequest(request, sim)); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [request]);
   const [sessions, setSessions] = useState<{ topic: string; name: string; url: string }[]>([]);
   const [busy, setBusy] = useState(false); const [pw, setPw] = useState('');
   useEffect(() => { if (wcEnabled()) initWalletConnect({ onProposal: setProposal, onRequest: setRequest, onSessions: setSessions }).catch((e) => setMsg(e instanceof Error ? e.message : 'WalletConnect failed to start')); }, []);
@@ -38,7 +50,8 @@ export default function ConnectPage() {
           <p className="text-sm text-muted">Chain {request.chainId}. Review carefully — approving a transaction spends real funds.</p>
           <pre className="max-h-48 overflow-auto rounded-xl bg-black/20 p-3 text-xs">{JSON.stringify(request.params, null, 2)}</pre>
           <div className="flex gap-2">
-            <button disabled={busy} onClick={() => run(async () => { await approveRequest(request); setRequest(null); }, 'Request approved.')} className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Approve</button>
+            {wcRisk && <TxRiskPanel risk={wcRisk} acknowledged={riskAck} onAcknowledged={setRiskAck} />}
+          <button disabled={busy} onClick={() => run(async () => { if (wcRisk?.level === 'red' && !riskAck) throw new Error('Tick the high-risk acknowledgement first.'); if (!(await vault.verify(pw))) throw new Error('Wrong wallet password - request not approved.'); await approveRequest(request); setPw(''); setRequest(null); }, 'Request approved.')} className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Approve</button>
             <button disabled={busy} onClick={() => run(async () => { await rejectRequest(request); setRequest(null); }, 'Request rejected.')} className="rounded-xl border border-line px-4 py-2 text-sm disabled:opacity-50">Reject</button>
           </div>
         </section>
