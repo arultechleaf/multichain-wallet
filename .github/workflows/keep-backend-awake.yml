@@ -5,7 +5,7 @@ name: Keep backend awake
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/10 * * * *' # Runs every 10 minutes
   workflow_dispatch:
 
 permissions: {}
@@ -13,6 +13,9 @@ permissions: {}
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - run: curl -fsS -m 120 -o /dev/null -w "%{http_code} in %{time_total}s\n" https://multichain-wallet.onrender.com/
+      # If the backend has already stopped, Render answers 502 immediately while it
+      # starts the service again, so retry for up to ~2 minutes instead of failing
+      # on that first response. A backend that is truly down still fails the run.
+      - run: curl -fsS --retry 8 --retry-delay 15 --retry-all-errors -m 30 -o /dev/null -w "%{http_code} in %{time_total}s\n" https://multichain-wallet.onrender.com/
