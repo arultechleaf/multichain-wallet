@@ -15,7 +15,7 @@
     "@noble/post-quantum": "^0.8.1",
     "@scure/base": "^2.0.0",
     "@scure/bip32": "^2.0.1",
-    "@scure/btc-signer": "^2.0.1",
+    "@scure/btc-signer": "^2.5.0",
     "@walletconnect/core": "^2.26.2",
     "@walletconnect/utils": "^2.26.2",
     "@walletconnect/web3wallet": "^1.16.1",
