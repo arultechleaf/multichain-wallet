@@ -19,7 +19,7 @@
     "@walletconnect/core": "^2.26.2",
     "@walletconnect/utils": "^2.26.2",
     "@walletconnect/web3wallet": "^1.16.1",
-    "ethers": "^6.13.4",
+    "ethers": "^6.18.0",
     "expo": "^58.1.2",
     "lucide-react": "latest",
     "next": "latest",
