@@ -118,7 +118,7 @@ export default function Settings() {
         </Card>
 
         <Card className="space-y-3">
-          <h2 className="font-bold">Security</h2>
+          <h2 className="font-bold">Security</h2><div className="mt-3 rounded-2xl border border-red-500/40 p-4"><p className="font-semibold">Token approvals</p><p className="mb-3 mt-1 text-xs leading-relaxed text-muted">See which apps can move your tokens on EVM networks and revoke unlimited or unknown approvals.</p><Link href="/approvals" className="inline-flex rounded-xl bg-red-500 px-4 py-2 text-sm font-semibold text-white">Review and revoke approvals</Link></div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => reveal('phrase')}>Show recovery phrase</Button>
             <Button variant="secondary" onClick={() => reveal('key')}>Export EVM private key</Button>

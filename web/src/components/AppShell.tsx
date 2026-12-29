@@ -1,5 +1,5 @@
 'use client';
-import { ChartCandlestick, ClockArrowUp, Droplets, RadioTower, ShieldCheck, SlidersHorizontal, WalletMinimal } from 'lucide-react';
+import { ChartCandlestick, ClockArrowUp, Droplets, RadioTower, ShieldCheck, ShieldAlert, SlidersHorizontal, WalletMinimal } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect } from 'react';
@@ -22,6 +22,7 @@ const NAV = [
   { href: '/live-data', label: 'Mainnet Live Data', mobileLabel: 'Live Data', icon: RadioTower },
   { href: '/activity', label: 'Activity', icon: ClockArrowUp },
   { href: '/proofs', label: 'Proofs', icon: ShieldCheck },
+  { href: '/approvals', label: 'Approvals', icon: ShieldAlert },
   { href: '/settings', label: 'Settings', icon: SlidersHorizontal },
 ];
 
